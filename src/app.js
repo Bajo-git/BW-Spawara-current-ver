@@ -776,9 +776,174 @@ function makeEngine(DATA, store) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // item name with each part's tier (its position in the sheet) in small print: krwawy¹² bandana⁹ krwi¹¹
   const tierSup = v => v > 0 ? `<sup class="tier">${v}</sup>` : "";
-  const itemHTML = (it, ci = catIdx) => { const C = compile(ci);
-    return `<span class="item">${it.l ? '<span class="leg">Legendarny</span>' : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
+  const itemHTML = (it, ci = catIdx, pv) => { const C = compile(ci);
+    return `<span class="item"${pv ? pvAttr(it, ci, pv) : ""}>${it.l ? '<span class="leg">Legendarny</span>' : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
   const itemText = it => [it.l ? "legendarny" : "", it.p, it.b, it.s].filter(Boolean).join(" ");
+  // ---- item stats: preview card and Porównaj ----
+  // data/stats.json comes from the Bloodwars Build Planner's database (tools/build-stats.js); parsed on first use.
+  // Quality class 0..29 = tier * 6 + upgrade (+0..+5). Legendary items exist only up to Doskonały +5 (class 17).
+  const TIERS = ["Zwykły", "Dobry", "Doskonały", "Epicki", "Starożytny"];
+  const qLabel = c => TIERS[Math.floor(c / 6)] + (c % 6 ? ` +${c % 6}` : "");
+  const qCap = (it, c) => it.l ? Math.min(c, 17) : c;
+  let STATS = null;
+  const stats = () => STATS || (STATS = JSON.parse($("stats").textContent));
+  // prefixes agree with the base's gender: Krwawy Hełm, Krwawa Kolczuga, Krwawe Spodnie
+  function inflect(n, g) {
+    if (!n || /\s/.test(n)) return n;
+    let stem, soft = false;
+    if (/[kg]ie$/.test(n)) stem = n.slice(0, -2); else if (/i[ae]$/.test(n)) { stem = n.slice(0, -1); soft = true; }
+    else if (/[kg]i$/.test(n)) stem = n.slice(0, -1); else if (/i$/.test(n)) { stem = n; soft = true; }
+    else if (/[yae]$/.test(n)) stem = n.slice(0, -1); else return n;
+    if (soft) return g === "m" ? stem : g === "f" ? stem + "a" : stem + "e";
+    const kg = /[kg]$/.test(stem);
+    return g === "m" ? stem + (kg ? "i" : "y") : g === "f" ? stem + "a" : stem + (kg ? "ie" : "e");
+  }
+  // the item's own defence and damage lines are folded into its defence and damage numbers
+  const LOC = { defFlat: "obrona przedmiotu {}", defPct: "obrona przedmiotu {} %", defLvl: "obrona przedmiotu zwiększona o {} na każde {} poziomy postaci",
+    dmg: "obrażenia broni {}", dmgMin: "obrażenia minimalne {}", dmgMax: "obrażenia maksymalne {}", dmgLvl: "obrażenia zwiększone o {} na każde {} poziomy postaci" };
+  const FOLDED = new Set([LOC.defFlat, LOC.defPct, LOC.dmg, LOC.dmgMin, LOC.dmgMax]);
+  const ATT = "ilość ataków na rundę: {}";
+  const UNSIGNED = /= \{\}|: \{\}|^regeneruje|^zadaje|^\{\}|o \{\}|\{\}\/\{\}/;
+  const fillT = (t, v) => { let i = 0; return t.replace(/\{\}/g, () => { const x = v[i++]; return x == null ? "" : i === 1 && typeof x === "number" && x > 0 && !UNSIGNED.test(t) ? "+" + x : String(x); }); };
+  const easePct = () => Math.max(0, +store.ease || 0);
+  // everything the card and Porównaj show for one item at one quality class; null if the name isn't in the database
+  function itemStats(it, ci, cls) {
+    const S = stats(), m = S.m[ci], tb = DATA[ci].tables;
+    const bi = tb.base.parts.indexOf(it.b); if (bi < 0) return null;
+    const base = S.it[m.B[bi]]; if (!base) return null;
+    const side = /ciężka/.test(base.s) ? 1 : 0;
+    const affOf = (ids, part, t) => { if (!part || !ids || !t) return null; const i = t.parts.indexOf(part); if (i < 0) return null; const id = m.two ? ids[i][side] : ids[i]; return id == null ? null : S.af[id]; };
+    const P = affOf(m.P, it.p, tb.prefix), X = affOf(m.S, it.s, tb.suffix);
+    cls = qCap(it, cls);
+    const leg = !!it.l, e0 = base.b[cls], e = (leg && base.b[cls + "L"]) || e0;
+    let dmin = e[0] ?? null, dmax = e[1] ?? null, def = e[2] ?? null;
+    const lines = [];
+    for (const f of e[3] || []) lines.push({ t: S.t[f[0]], v: f.slice(1).filter(x => x != null), src: "b", set: false });
+    for (const [src, a] of [["p", P], ["s", X]]) { const c = a && a.c[cls]; if (c) for (const f of c[0] || []) lines.push({ t: S.t[f[0]], v: [f[1], f[2]].filter(x => x != null), src, set: !!f[3] }); }
+    const sum = (t, ok) => lines.filter(l => l.t === t && !l.set && ok(l)).reduce((a, l) => a + l.v[0], 0);
+    const isB = l => l.src === "b", isA = l => l.src !== "b";
+    // the database stores level-80 values; growth per level is shown as its own line instead
+    const g80 = t => lines.filter(l => l.t === t && !l.set && isB(l)).reduce((a, l) => a + l.v[0] * Math.floor(80 / l.v[1]), 0);
+    const bdef = def;
+    if (def != null) def = Math.ceil((def - g80(LOC.defLvl)) * (100 + sum(LOC.defPct, isA)) / 100 - 1e-9) + sum(LOC.defFlat, isA);
+    if (dmin != null && dmax != null) { const g = g80(LOC.dmgLvl), d = sum(LOC.dmg, isA); dmax = dmax - g + d + sum(LOC.dmgMax, isA); dmin = Math.min(dmin - g + d + sum(LOC.dmgMin, isA), dmax); }
+    const att = base.w ? Math.max(1, lines.filter(l => l.t === ATT && !l.set).reduce((a, l) => a + l.v[0], 0)) : null;
+    const shown = lines.filter(l => !(FOLDED.has(l.t) && !l.set) && !(l.t === ATT && !l.set)).map(l => ({ ...l, text: fillT(l.t, l.v) }));
+    const req = new Map();
+    const addReq = rs => { for (const [i, v] of rs || []) req.set(S.ra[i], (req.get(S.ra[i]) || 0) + v); };
+    addReq(e0[4]); for (const a of [P, X]) if (a && a.c[cls]) addReq(a.c[cls][1]);
+    const ease = easePct(), reqs = [];
+    for (let [k, v] of req) { v = Math.max(0, v); if (leg) v = Math.ceil(v * 0.8 - 1e-9); v = Math.ceil(v * (100 - ease) / 100 - 1e-9); if (v > 0) reqs.push({ k, v }); }
+    reqs.sort((a, b) => (b.k === "POZIOM") - (a.k === "POZIOM"));
+    const g = base.g;
+    return { leg, legWord: g === "f" ? "Legendarna" : g === "n" ? "Legendarne" : "Legendarny", cls, q: qLabel(cls), cat: base.s.replace(/ \(.*\)$/, ""),
+      pre: P ? inflect(P.n, g) : "", base: base.n, suf: X ? X.n : "",
+      def, bdef: bdef != null && bdef !== def ? bdef : null, dmin, dmax, att, lines: shown, req: reqs, ease };
+  }
+  function cardHTML(st, qctl) {
+    const grp = (src, label, title) => { const ls = st.lines.filter(l => l.src === src && !l.set); return ls.length ? `<div class="ic-grp"><span class="ic-chip ${src}">${label}${title ? ` · ${esc(title)}` : ""}</span><ul>${ls.map(l => `<li${/^-|\s-\d/.test(l.text) ? ' class="neg"' : ""}>${esc(l.text)}</li>`).join("")}</ul></div>` : ""; };
+    const set = st.lines.filter(l => l.set);
+    const head = [st.def != null ? `<div class="ic-box"><small>Obrona</small><b>${st.def}</b>${st.bdef != null ? `<small>baza ${st.bdef}</small>` : ""}</div>` : "",
+      st.dmin != null ? `<div class="ic-box"><small>Obrażenia</small><b>${st.dmin}–${st.dmax}</b></div>` : "",
+      st.att != null ? `<div class="ic-box"><small>Ataki</small><b>${st.att}</b></div>` : ""].join("");
+    return `<div class="icard">
+      <div class="ic-top">${st.leg ? `<span class="leg">${st.legWord}</span>` : ""}<span class="ic-q">${st.q}</span><span>· ${esc(st.cat)}</span></div>
+      <div class="ic-name">${st.pre ? `<span class="p">${esc(st.pre)}</span> ` : ""}<span class="b">${esc(st.base)}</span>${st.suf ? ` <span class="s">${esc(st.suf)}</span>` : ""}</div>
+      ${head ? `<div class="ic-head">${head}</div>` : ""}
+      ${grp("b", "baza", st.base)}${grp("p", "prefiks", st.pre)}${grp("s", "sufiks", st.suf)}
+      ${set.length ? `<div class="ic-set"><b>Premia zestawu (3 części z tym prefiksem)</b><ul>${set.map(l => `<li>${esc(l.text)}</li>`).join("")}</ul></div>` : ""}
+      <div class="ic-sec"><div class="ic-lbl">Wymagania${st.leg ? " · legendarny −20%" : ""}${st.ease ? ` · łatwość ${st.ease}%` : ""}</div><div class="ic-req">${st.req.length ? st.req.map(r => `<span>${esc(r.k)} ${r.v}</span>`).join("") : '<span>brak</span>'}</div></div>
+      ${qctl ? `<div class="ic-sec">${qctl}</div>` : ""}</div>`;
+  }
+  // quality buttons: tiers (legendary only up to Doskonały) and +0..+5
+  const qPicker = (it, cls) => { const t = Math.floor(cls / 6), u = cls % 6;
+    return `<div class="ic-seg" role="group" aria-label="Klasa">${TIERS.slice(0, it.l ? 3 : 5).map((n, i) => `<button type="button" data-qc="${i * 6 + u}" aria-pressed="${i === t}">${n}</button>`).join("")}</div>
+      <div class="ic-seg" role="group" aria-label="Ulepszenie">${[0, 1, 2, 3, 4, 5].map(i => `<button type="button" data-qc="${qCap(it, t * 6 + i)}" aria-pressed="${i === u}">+${i}</button>`).join("")}</div>`; };
+  const qChip = qs => { const d = [...new Set(qs || [])].sort((a, b) => b - a); return d.length ? `<span class="qchip">${d.slice(0, 2).map(qLabel).join(" · ")}${d.length > 2 ? ` · +${d.length - 2}` : ""}</span>` : ""; };
+
+  // quality of an item in a route: owned and auction items from the paste (the best copy), a combine
+  // result from your pick or else its worse ingredient; unknown counts as Zwykły
+  const invQs = (ci, it) => { const x = slot(ci).inv.find(y => key(y) === key(it)); return x && x.q ? x.q : []; };
+  const aucQs = (ci, it) => (slot(ci).auction || []).filter(y => key(y) === key(it) && y.q != null).map(y => y.q);
+  function nodeQ(ci, t) {
+    if (t.kids) return qCap(t.it, t.q != null ? t.q : Math.min(...t.kids.map(k => nodeQ(ci, k))));
+    if (t.wild) return 0;
+    const qs = t.auction ? aucQs(ci, t.it) : invQs(ci, t.it);
+    return qs.length ? Math.max(...qs) : 0;
+  }
+
+  // ---- preview card: hover on desktop, tap for a bottom sheet on touch screens ----
+  // itemHTML(it, ci, ctx) marks an item for preview; ctx is { qs } (known qualities), { node } (a route
+  // element) or {} (unknown quality). Items in the manual plan's editable tree and its editor never open it.
+  const PV = new Map(); let pvN = 0;
+  const pvAttr = (it, ci, ctx) => { const id = ++pvN; PV.set(id, { it, ci, ...ctx }); if (PV.size > 40000) for (const k of PV.keys()) { if (k > id - 20000) break; PV.delete(k); } return ` data-pv="${id}"`; };
+  const tmpQ = new Map();
+  function pvState(e) {
+    const it = e.it;
+    if (e.node && e.node.kids) return { cls: nodeQ(e.ci, e.node), pick: c => { e.node.q = c; persist(); } };
+    const qs = [...new Set(e.node ? (e.node.wild ? [] : e.node.auction ? aucQs(e.ci, it) : invQs(e.ci, it)) : e.qs || [])].sort((a, b) => b - a);
+    if (qs.length) return { cls: e.sel ?? qs[0], known: qs, pick: c => { e.sel = c; } };
+    const tk = e.ci + "|" + key(it);
+    return { cls: qCap(it, tmpQ.get(tk) ?? 0), pick: c => tmpQ.set(tk, c) };
+  }
+  const pvEl = document.createElement("div"); pvEl.className = "pv"; pvEl.hidden = true;
+  pvEl.setAttribute("role", "dialog"); pvEl.setAttribute("aria-label", "Statystyki przedmiotu");
+  document.body.appendChild(pvEl);
+  let pvCur = null, pvAnchor = null, pvPinned = false, pvTimer = 0, pvBack = null;
+  const touchy = () => matchMedia("(hover: none)").matches || narrow();
+  const pvTarget = el => { const x = el && el.closest ? el.closest("[data-pv]") : null; return !x || x.closest("[data-mid], .medit, .pv, .cmpgrid") ? null : x; };
+  function pvRender() {
+    const e = pvCur, st = pvState(e), s = itemStats(e.it, e.ci, st.cls);
+    if (!s) { pvHide(); return; }
+    const many = st.known && st.known.length > 1;
+    const qctl = st.known ? (many ? `<div class="ic-lbl">Masz w kilku jakościach (z wklejki):</div><div class="ic-seg">${st.known.map(c => `<button type="button" data-qc="${c}" aria-pressed="${c === s.cls}">${qLabel(c)}</button>`).join("")}</div>` : `<div class="ic-lbl">Jakość <b>${s.q}</b> · z wklejki</div>`)
+      : `<div class="ic-lbl">${e.node && e.node.kids ? "Jakość wyniku (domyślnie jak gorszy składnik):" : "Jakość nieznana. Pokaż dla:"}</div>${qPicker(e.it, s.cls)}`;
+    pvEl.innerHTML = cardHTML(s, qctl).replace(/<\/div>\s*$/, pvEl.classList.contains("sheet") ? `<button type="button" class="btn ic-close" data-pvclose>Zamknij</button></div>` : "</div>");
+    pvEl.querySelectorAll("[data-qc]").forEach(b => b.onclick = ev => { ev.stopPropagation(); st.pick(+b.dataset.qc); pvRender(); });
+    const cl = pvEl.querySelector("[data-pvclose]"); if (cl) cl.onclick = pvHide;
+  }
+  function pvPlace() {
+    if (pvEl.classList.contains("sheet") || !pvAnchor) return;
+    const r = (pvAnchor.closest("ul.inv li") || pvAnchor).getBoundingClientRect(), w = pvEl.offsetWidth, h = pvEl.offsetHeight, W = innerWidth, H = innerHeight;
+    let x = r.right + 12, y = r.top - 8;
+    if (x + w > W - 8) x = r.left - w - 12;
+    if (x < 8) { x = Math.min(Math.max(8, r.left), W - w - 8); y = r.bottom + 8; if (y + h > H - 8) y = r.top - h - 8; }
+    pvEl.style.left = Math.max(8, x) + "px"; pvEl.style.top = Math.max(8, Math.min(y, H - h - 8)) + "px";
+  }
+  function pvShow(x, pin) {
+    const e = PV.get(+x.dataset.pv); if (!e) return;
+    pvCur = e; pvAnchor = x; pvPinned = pin;
+    const sheet = touchy();
+    pvEl.classList.toggle("sheet", sheet);
+    if (sheet && !pvBack) { pvBack = document.createElement("button"); pvBack.className = "pvback"; pvBack.setAttribute("aria-label", "Zamknij podgląd"); pvBack.onclick = pvHide; document.body.appendChild(pvBack); }
+    pvEl.hidden = false; pvRender(); pvPlace();
+  }
+  function pvHide() { clearTimeout(pvTimer); pvEl.hidden = true; pvCur = pvAnchor = null; pvPinned = false; if (pvBack) { pvBack.remove(); pvBack = null; } }
+  document.addEventListener("mouseover", ev => {
+    if (touchy()) return;
+    const x = pvTarget(ev.target);
+    if (!x) { if (ev.target.closest && ev.target.closest(".pv")) clearTimeout(pvTimer); return; }
+    clearTimeout(pvTimer);
+    if (pvPinned || (x === pvAnchor && !pvEl.hidden)) return;
+    pvTimer = setTimeout(() => pvShow(x, false), 160);
+  });
+  document.addEventListener("mouseout", ev => {
+    if (touchy() || pvPinned) return;
+    if (!pvTarget(ev.target) && !(ev.target.closest && ev.target.closest(".pv"))) return;
+    const to = ev.relatedTarget;
+    if (to && ((to.closest && to.closest(".pv")) || (pvAnchor && pvAnchor.contains(to)))) return;
+    clearTimeout(pvTimer); pvTimer = setTimeout(pvHide, 220);
+  });
+  document.addEventListener("click", ev => {
+    const x = pvTarget(ev.target);
+    if (!x || ev.target.closest("button, a, input, select, label, summary")) { if (pvPinned && !ev.target.closest(".pv")) pvHide(); return; }
+    if (pvPinned && pvAnchor === x) { pvHide(); return; }
+    pvShow(x, true);
+  });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !pvEl.hidden) pvHide(); });
+  // scrolling: a pinned card follows its item, a hover card closes
+  window.addEventListener("scroll", ev => { if (pvEl.hidden || pvEl.classList.contains("sheet") || (ev.target.closest && ev.target.closest(".pv"))) return; if (pvPinned && pvAnchor && pvAnchor.isConnected) pvPlace(); else pvHide(); }, { capture: true, passive: true });
+
   const listNames = (names, max = 4) => names.length <= max ? names.join(", ").replace(/, ([^,]*)$/, " lub $1") : `${names.slice(0, max - 1).join(", ")} lub ${names.length - max + 1} innych`;
   // Describes a missing item in its loosest form: only what the route really needs is fixed.
   // Each name carries its tier: in small print on the page (html), in brackets in plain text.
@@ -914,15 +1079,21 @@ function makeEngine(DATA, store) {
     for (const [k, c] of avail) for (let i = 0; i < c; i++) out.push(fromKey(k));
     return out;
   }
-  function invAdd(s, it, n = 1) {
-    const ex = s.inv.find(x => key(x) === key(it));
-    if (ex) ex.n += n; else s.inv.push({ p: it.p, b: it.b, s: it.s, l: !!it.l, n, lock: 0 });
+  // q: the quality classes of the copies whose quality is known (from the paste), at most n of them
+  function invAdd(s, it, n = 1, qs) {
+    const ex = s.inv.find(x => key(x) === key(it)), add = (qs || []).filter(q => q != null);
+    if (ex) { ex.n += n; if (add.length) (ex.q ||= []).push(...add); }
+    else s.inv.push({ p: it.p, b: it.b, s: it.s, l: !!it.l, n, lock: 0, ...(add.length ? { q: add } : {}) });
   }
-  function invRemove(s, k, n = 1) {
+  // removing copies: a given quality if known, else the best one (routes use the best copy)
+  function invRemove(s, k, n = 1, q) {
     const i = s.inv.findIndex(x => key(x) === k); if (i < 0) return;
     const e = s.inv[i]; e.n -= n;
-    if (e.n <= 0) s.inv.splice(i, 1); else if ((e.lock || 0) > e.n) e.lock = e.n;
+    if (e.q) for (let j = 0; j < n && e.q.length; j++) { const at = q != null && e.q.includes(q) ? e.q.indexOf(q) : e.q.indexOf(Math.max(...e.q)); e.q.splice(at, 1); }
+    if (e.n <= 0) s.inv.splice(i, 1); else { if ((e.lock || 0) > e.n) e.lock = e.n; fitQ(e); }
   }
+  // fewer copies than known qualities (the − button): the lowest ones go
+  const fitQ = x => { if (!x.q) return; if (x.q.length > x.n) { x.q.sort((a, b) => b - a); x.q.length = Math.max(0, x.n); } if (!x.q.length) delete x.q; };
 
   // the target in words: "legendarny · krwawy · bandana · dowolny sufiks"
   function targetDesc(C, t) {
@@ -952,16 +1123,16 @@ function makeEngine(DATA, store) {
       // auction cards show what buying costs; the bid or minimum behind it is in the tooltip and the shopping list
       const label = t.bad ? "Nie pasuje" : t.wild ? "Brakuje" : t.auction ? (dear ? `Za drogo · ${fmt(payOf(t))}\u00a0kk` : t.price == null ? "Aukcja · brak (1\u00a0kk)" : `Aukcja · ${fmt(payOf(t))}\u00a0kk`) : t.leaf ? "Posiadany" : t === root ? `Krok ${t.step} · wynik` : `Krok ${t.step}`;
       cards += `<div class="tcard${t.leaf ? " leaf" : ""}${t.wild ? " missing" : t.auction ? " auction" : t.leaf ? " owned" : ""}${dear ? " dear" : ""}${t === root ? " root" : ""}${t.bad ? " bad" : ""}${t.mid !== undefined ? ` editable${t.mid === sel ? " sel" : ""}` : ""}" style="left:${X(t)}px;top:${Y(t)}px;width:${W}px;height:${H}px"${t.mid !== undefined ? ` data-mid="${t.mid}" role="button" tabindex="0" aria-label="Edytuj ten element"` : ""}${t.kids && t.step ? ` data-step="${t.step}"` : ""}${t.wild && t.looseText ? ` title="Szukaj: ${esc(t.looseText)}"` : t.auction ? ` title="Aukcja · ${esc(priceText(t.price, t.pk))}"` : ""}>
-        <span class="tlabel">${label}</span>${itemHTML(t.it)}</div>`;
+        <span class="tlabel">${label}</span>${itemHTML(t.it, catIdx, { node: t })}</div>`;
     });
     return `<div class="tree-scroll"><div class="tree" style="width:${width}px;height:${height}px">
       <svg class="tlines" width="${width}" height="${height}" aria-hidden="true">${lines}</svg>${cards}</div></div>`;
   }
   function stepsHTML(root, track) {
     const steps = []; walk(root, t => { if (t.kids) steps.push(t); });
-    const side = k => `<div>${itemHTML(k.it)}${k.wild ? '<span class="tag miss">brakuje</span>' : k.auction ? `<span class="tag auc${tooDear(k) ? " dear" : ""}">aukcja · ${priceText(k.price, k.pk)}</span>` : k.leaf ? "" : `<span class="tag">z kroku ${k.step}</span>`}</div>`;
+    const side = k => `<div>${itemHTML(k.it, catIdx, { node: k })}${k.wild ? '<span class="tag miss">brakuje</span>' : k.auction ? `<span class="tag auc${tooDear(k) ? " dear" : ""}">aukcja · ${priceText(k.price, k.pk)}</span>` : k.leaf ? "" : `<span class="tag">z kroku ${k.step}</span>`}</div>`;
     return `<ol class="steps${track ? " track" : ""}">${steps.map(s => `<li class="${s === root ? "final" : ""}" data-step="${s.step}"><div class="combo">
-      ${side(s.kids[0])}<div class="plus">+</div>${side(s.kids[1])}<div class="arrow">daje</div><div>${itemHTML(s.it)}</div></div>${track ? `<label class="donechk"><input type="checkbox" data-done="${s.step}"> Zrobione</label>` : ""}</li>`).join("")}</ol>`;
+      ${side(s.kids[0])}<div class="plus">+</div>${side(s.kids[1])}<div class="arrow">daje</div><div>${itemHTML(s.it, catIdx, { node: s })}</div></div>${track ? `<label class="donechk"><input type="checkbox" data-done="${s.step}"> Zrobione</label>` : ""}</li>`).join("")}</ol>`;
   }
   // Crafting progress: tick steps as you do them in the game. Done steps are dimmed in the list
   // and the tree, the next one to do is highlighted.
@@ -984,9 +1155,9 @@ function makeEngine(DATA, store) {
     paint();
   }
   // shopping list rows: an auction item to buy, a missing item to find (with what fits)
-  const aucLi = a => `<li class="auc${tooDear(a) ? " dear" : ""}"><div>${itemHTML(a.it)}<span class="tag auc${tooDear(a) ? " dear" : ""}">aukcja · ${priceText(a.price, a.pk)}${tooDear(a) ? " · za drogo" : ""}</span></div></li>`;
+  const aucLi = a => `<li class="auc${tooDear(a) ? " dear" : ""}"><div>${itemHTML(a.it, catIdx, { node: a })}<span class="tag auc${tooDear(a) ? " dear" : ""}">aukcja · ${priceText(a.price, a.pk)}${tooDear(a) ? " · za drogo" : ""}</span></div></li>`;
   const lookFor = m => m.loose ? looseHTML(compile(), m.loose) : esc(m.looseText || "");
-  const missLi = m => `<li><div>${itemHTML(m.it)}<span class="tag miss">brakuje</span></div><div class="note">Szukaj: ${lookFor(m)}</div></li>`;
+  const missLi = m => `<li><div>${itemHTML(m.it, catIdx, {})}<span class="tag miss">brakuje</span></div><div class="note">Szukaj: ${lookFor(m)}</div></li>`;
   // shopping list: missing items to find and auction items to buy, with the auction total
   function shopHTML(tree) {
     const miss = [], aucs = []; walk(tree, t => { if (t.wild) miss.push(t); else if (t.auction) aucs.push(t); });
@@ -1002,14 +1173,14 @@ function makeEngine(DATA, store) {
     const owned = []; walk(tree, t => { if (t.leaf && !t.wild && !t.auction) owned.push(t); });
     return `${shopHTML(tree)}
       ${tree.kids && !opts.noTree ? `<details class="treebox"${narrow() ? "" : " open"}><summary class="sub-h">Drzewo łączenia</summary>${treeHTML(tree)}</details>` : ""}${tree.kids ? `<h3 class="sub-h">Krok po kroku${opts.track ? ' <span class="progress note"></span>' : ""}</h3>${stepsHTML(tree, opts.track)}` : ""}
-      ${owned.length ? `<div class="note">${opts.usedLabel || "Zużyte przedmioty"}:</div><div class="used">${owned.map(u => `<span class="chip own">${itemHTML(u.it)}</span>`).join("")}</div>` : ""}`;
+      ${owned.length ? `<div class="note">${opts.usedLabel || "Zużyte przedmioty"}:</div><div class="used">${owned.map(u => `<span class="chip own">${itemHTML(u.it, catIdx, { node: u })}</span>`).join("")}</div>` : ""}`;
   }
   const serTree = (C, t) => {
     const o = { it: t.it };
     if (t.leaf) o.leaf = true;
     if (t.auction) { o.auction = true; o.price = t.price; o.pk = t.pk; }
     if (t.wild) { o.wild = true; o.loose = t.loose; o.looseText = looseText(C, t.loose); }
-    if (t.kids) { o.kids = t.kids.map(k => serTree(C, k)); o.step = t.step; }
+    if (t.kids) { o.kids = t.kids.map(k => serTree(C, k)); o.step = t.step; if (t.q != null) o.q = t.q; }
     return o;
   };
 
@@ -1020,9 +1191,9 @@ function makeEngine(DATA, store) {
   // updates its price instead of adding a copy
   function aucAdd(s, it, x = {}) {
     s.auction ||= [];
-    const e = { p: it.p, b: it.b, s: it.s, l: !!it.l, n: 1, price: x.price ?? null, pk: x.price == null ? "none" : x.pk, end: x.end || "" };
+    const e = { p: it.p, b: it.b, s: it.s, l: !!it.l, n: 1, price: x.price ?? null, pk: x.price == null ? "none" : x.pk, end: x.end || "", ...(x.q != null ? { q: x.q } : {}) };
     const ex = e.end && s.auction.find(y => y.end === e.end && key(y) === key(e));
-    if (ex) { ex.price = e.price; ex.pk = e.pk; return false; }
+    if (ex) { ex.price = e.price; ex.pk = e.pk; if (x.q != null) ex.q = x.q; return false; }
     s.auction.push(e); return true;
   }
   // Reads the auction list page. Each listing: item line, then "<bids><TAB>", then the highest bid
@@ -1045,7 +1216,8 @@ function makeEngine(DATA, store) {
       if (r.total === 1) {
         close();
         const [ci, g] = [...r.found][0];
-        cur = { ci, item: [...g.values()][0].item, bids: null, price: null, pk: "none", date: "" };
+        const hit = [...g.values()][0];
+        cur = { ci, item: hit.item, q: hit.qs[0], bids: null, price: null, pk: "none", date: "" };
         continue;
       }
       if (!cur || cur.bids === null) continue;
@@ -1073,13 +1245,13 @@ function makeEngine(DATA, store) {
     el.innerHTML = list.map((x, i) => {
       const rs = inPlan.get(i) || 0, price = x.price ?? null, dear = tooDear(x);
       const hidden = dear && store.affordOnly;
-      return `<li class="${dear ? "dear" : ""}${hidden ? " skipped" : ""}"><div class="inv-name" draggable="true" data-dk="${esc(key(x))}#a" title="Przeciągnij na element ręcznego planu">${itemHTML(x)}${x.n > 1 ? `<span class="pill">×${x.n}</span>` : ""}${rs ? planPill(A.aucBy, key(x)) : ""}${dear ? `<span class="pill bad">${hidden ? "pomijany" : "za drogo"}</span>` : ""}</div>
+      return `<li class="${dear ? "dear" : ""}${hidden ? " skipped" : ""}"><div class="inv-name" draggable="true" data-dk="${esc(key(x))}#a" title="Przeciągnij na element ręcznego planu">${itemHTML(x, catIdx, { qs: x.q != null ? [x.q] : [] })}${x.q != null ? qChip([x.q]) : ""}${x.n > 1 ? `<span class="pill">×${x.n}</span>` : ""}${rs ? planPill(A.aucBy, key(x)) : ""}${dear ? `<span class="pill bad">${hidden ? "pomijany" : "za drogo"}</span>` : ""}</div>
         <label class="price" title="${x.pk === "bid" ? `Najwyższa oferta; przebicie o 5% kosztuje ${fmt(payOf(x))} kk` : x.pk === "min" ? "Cena minimalna" : price == null ? "Brak oferty i ceny minimalnej" : "Cena wpisana ręcznie"}"><span>${x.pk === "bid" ? "oferta" : x.pk === "min" ? "min." : price == null ? "" : "cena"}</span><input data-price="${i}" inputmode="numeric" value="${price == null ? "" : fmt(price)}" placeholder="brak" aria-label="Cena">${x.pk === "bid" && price != null ? `<span class="pay">→ ${fmt(payOf(x))}</span>` : ""}</label>
         <button class="btn small" data-bought="${i}" title="Przenosi do ekwipunku i odejmuje cenę od kasy">Kupione</button>
         <button class="btn small ghost" data-lost="${i}" title="Usuwa jeden z listy">Utracone</button></li>`;
     }).join("");
     el.querySelectorAll("[data-bought]").forEach(b => b.onclick = () => {
-      const i = +b.dataset.bought, x = list[i]; invAdd(s, x);
+      const i = +b.dataset.bought, x = list[i]; invAdd(s, x, 1, [x.q]);
       if (store.cash != null) store.cash = Math.max(0, store.cash - payOf(x));
       aucTake(s, i); s.example = false;
       persist(); refresh();
@@ -1096,7 +1268,7 @@ function makeEngine(DATA, store) {
   function readAuctionPaste(text) {
     const listings = parseAuction(text).listings;
     // plain item names without the auction page around them: added with price "brak"
-    if (!listings.length) { const r = parsePaste(text); for (const [ci, g] of r.found) for (const { item, n } of g.values()) for (let i = 0; i < n; i++) listings.push({ ci, item, price: null, pk: "none" }); }
+    if (!listings.length) { const r = parsePaste(text); for (const [ci, g] of r.found) for (const { item, n, qs } of g.values()) for (let i = 0; i < n; i++) listings.push({ ci, item, q: qs[i], price: null, pk: "none" }); }
     if (!listings.length) { $("aucOut").innerHTML = `<div class="verdict bad">Nie rozpoznano żadnych przedmiotów w tym tekście.</div>`; return; }
     let added = 0, updated = 0; const cats = new Set();
     for (const x of listings) { cats.add(x.ci); if (aucAdd(slot(x.ci), x.item, x)) added++; else updated++; }
@@ -1223,14 +1395,14 @@ function makeEngine(DATA, store) {
       const lk = Math.min(x.lock || 0, x.n), rs = A.reserved.get(key(x)) || 0;
       const lockLabel = !lk ? "Zablokuj" : x.n === 1 ? "Zablokowany" : `Zablokowane ${lk}/${x.n}`;
       return `<li class="${lk === x.n ? "is-locked" : ""}">
-        <div class="inv-name" draggable="true" data-dk="${esc(key(x))}" title="Przeciągnij na element ręcznego planu">${itemHTML(x)}${rs ? planPill(A.reservedBy, key(x)) : ""}</div>
+        <div class="inv-name" draggable="true" data-dk="${esc(key(x))}" title="Przeciągnij na element ręcznego planu">${itemHTML(x, catIdx, { qs: x.q || [] })}${qChip(x.q)}${rs ? planPill(A.reservedBy, key(x)) : ""}</div>
         <button class="lockbtn${lk ? " on" : ""}" data-lock="${i}" aria-pressed="${lk > 0}" title="Zablokowanych przedmiotów nic nie użyje">${lockLabel}</button>
         <span class="qty"><button data-i="${i}" data-d="-1" aria-label="Jeden mniej">−</button><span>${x.n}</span><button data-i="${i}" data-d="1" aria-label="Jeden więcej">+</button></span>
         <button class="x" data-del="${i}" aria-label="Usuń">×</button></li>`;
     }).join("");
     list.querySelectorAll("[data-d]").forEach(b => b.onclick = () => {
       const x = s.inv[+b.dataset.i]; x.n = Math.max(0, x.n + +b.dataset.d);
-      if (!x.n) s.inv.splice(+b.dataset.i, 1); else if ((x.lock || 0) > x.n) x.lock = x.n;
+      if (!x.n) s.inv.splice(+b.dataset.i, 1); else { if ((x.lock || 0) > x.n) x.lock = x.n; fitQ(x); }
       s.example = false; persist(); refresh();
     });
     list.querySelectorAll("[data-lock]").forEach(b => b.onclick = () => {
@@ -1284,6 +1456,7 @@ function makeEngine(DATA, store) {
   })();
   const matchAt = (toks, i, pat) => pat.toks.length <= toks.length - i && pat.toks.every((p, k) => tokMatch(toks[i + k], p));
 
+  const QWORDS = ["dobr", "doskonal", "epick", "starozytn"];
   function parsePaste(text) {
     const found = new Map(); // ci -> Map(key -> {item, n})
     let total = 0;
@@ -1308,10 +1481,15 @@ function makeEngine(DATA, store) {
         let j = i + base.toks.length, s = "";
         const suf = per.suffixes.find(x => matchAt(toks, j, x));
         if (suf) { s = suf.part; j += suf.toks.length; }
+        // quality: the game writes it before the prefix (none = Zwykły) and the upgrade as "(+N)" after the name
+        let tier = 0;
+        for (let k = Math.max(lastEnd, i - 4); k < i; k++) { const t = QWORDS.findIndex(w => toks[k].startsWith(w)); if (t >= 0) tier = t + 1; }
+        let plus = 0;
+        if (/^[1-5]$/.test(toks[j] || "") && line.includes(`(+${toks[j]})`)) { plus = +toks[j]; j++; }
         const item = { p, b: base.part, s, l };
         if (!found.has(base.ci)) found.set(base.ci, new Map());
-        const g = found.get(base.ci), k = key(item);
-        g.set(k, { item, n: (g.get(k)?.n || 0) + 1 });
+        const g = found.get(base.ci), k = key(item), prev = g.get(k);
+        g.set(k, { item, n: (prev?.n || 0) + 1, qs: [...(prev?.qs || []), qCap(item, tier * 6 + plus)] });
         total++;
         i = j; lastEnd = j;
       }
@@ -1325,7 +1503,7 @@ function makeEngine(DATA, store) {
     const r = parsePaste(text);
     if (!r.total) { out.innerHTML = `<div class="verdict bad">Nie rozpoznano przedmiotów. Sprawdź, czy skopiowany tekst zawiera ich nazwy.</div>`; return; }
     const groups = [...r.found.entries()].sort((a, b) => a[0] - b[0]).map(([ci, g]) => `
-      <div class="found-group"><h3>${esc(catName(ci))}</h3><ul>${[...g.values()].map(x => `<li>${itemHTML(x.item, ci)}<span class="n">×${x.n}</span></li>`).join("")}</ul></div>`).join("");
+      <div class="found-group"><h3>${esc(catName(ci))}</h3><ul>${[...g.values()].map(x => `<li>${itemHTML(x.item, ci, { qs: x.qs })}${qChip(x.qs)}<span class="n">×${x.n}</span></li>`).join("")}</ul></div>`).join("");
     out.innerHTML = `
       <div class="verdict ok">Znaleziono ${PRZ(r.total)} w ${r.found.size === 1 ? "1 kategorii" : `${r.found.size} kategoriach`}. Sprawdź listę i dodaj.</div>
       <div class="found-list">${groups}</div>
@@ -1340,7 +1518,7 @@ function makeEngine(DATA, store) {
         const oldLocks = new Map(s.inv.map(x => [key(x), x.lock || 0]));
         if (replace || s.example) s.inv = [];
         s.example = false;
-        for (const { item, n } of g.values()) invAdd(s, item, n);
+        for (const { item, n, qs } of g.values()) invAdd(s, item, n, qs);
         if (replace) for (const x of s.inv) x.lock = Math.min(oldLocks.get(key(x)) || 0, x.n);
       }
       persist();
@@ -1612,7 +1790,7 @@ onmessage = e => {
       const ownedN = r.L - r.missing - r.auction;
       let dearN = 0; walk(r.tree, t => { if (t.auction && tooDear(t)) dearN++; });
       const overTxt = r.over ? ` <span class="warnline">Zużywa ${r.over === 1 ? "1 przedmiot" : `${r.over} przedmioty`} z afiksem wyższym niż cel, bo bez ${r.over === 1 ? "niego" : "nich"} nie ma lepszej ścieżki.</span>` : "";
-      const aucTxt = r.auction ? ` Używa ${r.auction === 1 ? "1 przedmiotu" : `${r.auction} przedmiotów`} z aukcji (niebieskie${dearN ? `; ${dearN} za ${dearN === 1 ? "drogi" : "drogie"}, czerwone` : ""}).` : "";
+      const aucTxt = r.auction ? ` Używa ${r.auction === 1 ? "1 przedmiotu" : `${r.auction} przedmiotów`} z aukcji (srebrne${dearN ? `; ${dearN} za ${dearN === 1 ? "drogi" : "drogie"}, czerwone` : ""}).` : "";
       const head = !r.steps && r.auction
         ? `<div class="verdict ok">Gotowy przedmiot jest na aukcji: ${itemHTML(r.tree.it)} za ${fmt(payOf(r.tree))} kk${tooDear(r.tree) ? " (za drogo)" : ""}. Nic nie trzeba łączyć. <span class="note">(ścieżka ${modeName} · ${ms} ms)</span></div>`
         : r.missing
@@ -2312,19 +2490,22 @@ onmessage = e => {
     const steps = trashPlan(C, units, mode, (!!store.trashBases && !ringLike() && !opt.big && !opt.dir) || (!C.hasP && !C.hasS), opt);
     if (!steps.length) { out.innerHTML = `<div class="verdict bad">W tym trybie nie da się nic ulepszyć z wolnych przedmiotów.</div>`; return; }
     const before = units.length, after = before - steps.length;
-    const side = x => `<div>${itemHTML(x.it)}${x.from ? `<span class="tag">z kroku ${x.from}</span>` : ""}</div>`;
+    const nodeOf = new Map();
+    for (const st of steps) { const kid = x => nodeOf.get(x.id) || { it: x.it, leaf: true }; st.na = kid(st.a); st.nb = kid(st.b); st.nr = { it: st.r.it, kids: [st.na, st.nb] }; nodeOf.set(st.r.id, st.nr); }
+    const side = (x, n) => `<div>${itemHTML(x.it, catIdx, { node: n })}${x.from ? `<span class="tag">z kroku ${x.from}</span>` : ""}</div>`;
     out.innerHTML = `
       <div class="verdict ok">${POL(steps.length)}: z ${before} wolnych przedmiotów zostanie ${after}.${mode === "both" ? ` Duże ulepszenia (oba afiksy w górę): ${steps.filter(s => s.big).length}.` : ""}</div>
       ${steps.some(s => s.warn) ? `<div class="verdict bad">${(n => n === 1 ? "1 krok poświęca afiks co najmniej tak wysoki jak ulepszany. Oznaczono go poniżej." : `${n} ${pl(n, "krok", "kroki", "kroków")} poświęca afiks co najmniej tak wysoki jak ulepszany. Oznaczono je poniżej.`)(steps.filter(s => s.warn).length)}</div>` : ""}
       <h3 class="sub-h">Krok po kroku <span class="progress note"></span></h3>
       <ol class="steps track">${steps.map((s, i) => `<li data-step="${i + 1}" class="${s.warn ? "warnstep " : ""}${s.r.from && !steps.slice(i + 1).some(q => q.a.id === s.r.id || q.b.id === s.r.id) ? "final" : ""}"><div class="combo">
-        ${side(s.a)}<div class="plus">+</div>${side(s.b)}<div class="arrow">daje · ${s.kd === 1 ? "ulepszenie bazy" : mode === "both" ? (s.kd === 3 ? "duże ulepszenie" : opt.dir ? `ulepszenie ${opt.dir === "p" ? "prefiksu" : "sufiksu"}` : "małe ulepszenie") : "ulepszenie"}</div><div>${itemHTML(s.r.it)}</div>${s.warn ? `<div class="warnmsg">${esc(s.warn)}</div>` : ""}</div><label class="donechk"><input type="checkbox" data-done="${i + 1}"> Zrobione</label></li>`).join("")}</ol>
+        ${side(s.a, s.na)}<div class="plus">+</div>${side(s.b, s.nb)}<div class="arrow">daje · ${s.kd === 1 ? "ulepszenie bazy" : mode === "both" ? (s.kd === 3 ? "duże ulepszenie" : opt.dir ? `ulepszenie ${opt.dir === "p" ? "prefiksu" : "sufiksu"}` : "małe ulepszenie") : "ulepszenie"}</div><div>${itemHTML(s.r.it, catIdx, { node: s.nr })}</div>${s.warn ? `<div class="warnmsg">${esc(s.warn)}</div>` : ""}</div><label class="donechk"><input type="checkbox" data-done="${i + 1}"> Zrobione</label></li>`).join("")}</ol>
       ${trashSummary(steps)}
       <div class="row"><button class="btn primary" id="applyTrash">Zastosuj w ekwipunku</button><span class="note">Usuwa zużyte przedmioty i dodaje wyniki.</span></div>`;
     hookSteps(out, new Set());
     $("applyTrash").onclick = () => {
       const s = slot();
-      for (const st of steps) { invRemove(s, st.a.k); invRemove(s, st.b.k); invAdd(s, st.r.it); }
+      const ci = catIdx, qOf = steps.map(st => [nodeQ(ci, st.na), nodeQ(ci, st.nb), nodeQ(ci, st.nr)]);
+      steps.forEach((st, i) => { invRemove(s, st.a.k, 1, qOf[i][0]); invRemove(s, st.b.k, 1, qOf[i][1]); invAdd(s, st.r.it, 1, [qOf[i][2]]); });
       s.example = false; persist(); refresh();
       out.innerHTML = `<div class="verdict ok">Ekwipunek zaktualizowany: wykonano ${POL(steps.length)}.</div>`;
     };
@@ -2332,7 +2513,7 @@ onmessage = e => {
 
   // ---- plans ----
   // inventory, auction list and plans all depend on which items are free, so they refresh together
-  function refresh() { renderInv(); renderAuction(); renderPlans(); renderShop(); renderSetSums(); }
+  function refresh() { renderInv(); renderAuction(); renderPlans(); renderShop(); renderSetSums(); if (store.view === "compare") renderCompare(); }
 
   // ---- settings: every switch in one panel; each view shows a one-line summary of what applies ----
   const bothNA = () => { const C = compile(); return !(C.hasP && C.hasS) ? "ta kategoria nie ma obu afiksów" : (store.trashMode || "both") !== "both" ? "działa tylko w trybie Oba afiksy" : ""; };
@@ -2387,7 +2568,7 @@ onmessage = e => {
     const pill = st => st === "off" ? `<span class="pill">Odblokowany</span>` : st === "ready" ? `<span class="pill ok">Gotowy</span>` : st === "broken" ? `<span class="pill bad">Zepsuty</span>` : st === "buy" ? `<span class="pill aucp">Kup na aukcji</span>` : `<span class="pill warn">Czeka</span>`;
     list.innerHTML = s.plans.map((p, i) => {
       const st = A.status[i], need = p.missing.length - st.found.filter(Boolean).length;
-      return `<li><div class="plan-main"><span class="namerow"><span class="planno ${planCls(i)}" title="Plan ${i + 1}">${i + 1}</span>${pill(st.state)} ${itemHTML(p.result)}${lockIcon(p, i)}</span><div class="note">${st.state === "off" ? "Nic nie rezerwuje. Zablokuj, żeby znów zarezerwować przedmioty." : st.state === "broken" ? "Części zarezerwowanych przedmiotów nie ma już w ekwipunku ani na liście aukcji." : need ? `Czeka na ${PRZ(need)}.` : st.toBuy ? `Kup ${PRZ(st.toBuy)} z aukcji, potem ${POL(p.steps)}.` : `${POL(p.steps)}, wszystko pod ręką.`}${(p.done || []).length ? ` · zrobione ${p.done.length}/${p.steps}` : ""}</div></div>
+      return `<li><div class="plan-main"><span class="namerow"><span class="planno ${planCls(i)}" title="Plan ${i + 1}">${i + 1}</span>${pill(st.state)} ${itemHTML(p.result, catIdx, { node: p.tree })}${lockIcon(p, i)}</span><div class="note">${st.state === "off" ? "Nic nie rezerwuje. Zablokuj, żeby znów zarezerwować przedmioty." : st.state === "broken" ? "Części zarezerwowanych przedmiotów nie ma już w ekwipunku ani na liście aukcji." : need ? `Czeka na ${PRZ(need)}.` : st.toBuy ? `Kup ${PRZ(st.toBuy)} z aukcji, potem ${POL(p.steps)}.` : `${POL(p.steps)}, wszystko pod ręką.`}${(p.done || []).length ? ` · zrobione ${p.done.length}/${p.steps}` : ""}</div></div>
         <div class="row"><button class="btn small" data-view="${i}">Pokaż</button><button class="btn small ghost" data-del="${i}">Usuń</button></div></li>`;
     }).join("");
     list.querySelectorAll("[data-view]").forEach(b => b.onclick = () => viewPlan(+b.dataset.view));
@@ -2396,7 +2577,7 @@ onmessage = e => {
   }
   function viewPlan(i) {
     const s = slot(), p = s.plans[i], st = alloc().status[i], out = $("result");
-    const head = st.state === "off" ? `<div class="verdict">Plan odblokowany: nie rezerwuje przedmiotów na ${itemHTML(p.result)}. Zablokuj go w Planach, żeby znów je zarezerwować.</div>` : st.state === "buy" ? `<div class="verdict miss">Kup ${PRZ(st.toBuy)} z aukcji (niebieskie w drzewie) na ${itemHTML(p.result)}. Potem oznacz je jako Kupione w Przedmiotach z aukcji.</div>` : st.state === "ready" ? `<div class="verdict ok">Plan gotowy: wszystko na ${itemHTML(p.result)} jest w ekwipunku.</div>`
+    const head = st.state === "off" ? `<div class="verdict">Plan odblokowany: nie rezerwuje przedmiotów na ${itemHTML(p.result)}. Zablokuj go w Planach, żeby znów je zarezerwować.</div>` : st.state === "buy" ? `<div class="verdict miss">Kup ${PRZ(st.toBuy)} z aukcji (srebrne w drzewie) na ${itemHTML(p.result)}. Potem oznacz je jako Kupione w Przedmiotach z aukcji.</div>` : st.state === "ready" ? `<div class="verdict ok">Plan gotowy: wszystko na ${itemHTML(p.result)} jest w ekwipunku.</div>`
       : st.state === "broken" ? `<div class="verdict bad">Plan zepsuty: części przedmiotów na ${itemHTML(p.result)} już nie ma. Odblokuj go i poszukaj ponownie.</div>`
       : (n => `<div class="verdict miss">Czeka na ${PRZ(n)} do ${itemHTML(p.result)}.</div>`)(p.missing.length - st.found.filter(Boolean).length);
     const foundList = p.missing.map((m, j) => st.found[j] ? `<li>${itemHTML(fromKey(st.found[j]))} <span class="note">znaleziony w ekwipunku jako: ${lookFor(m)}</span></li>` : "").join("");
@@ -2412,7 +2593,7 @@ onmessage = e => {
     if ($("craftPlan")) $("craftPlan").onclick = () => {
       p.leaves.forEach(([k, c, src]) => { for (let i = 0; i < c; i++) { const ai = src === "a" ? cheapestListing(s, k) : -1; if (ai >= 0) aucTake(s, ai); else invRemove(s, k); } });
       st.found.forEach(k => k && invRemove(s, k));
-      invAdd(s, p.result);
+      invAdd(s, p.result, 1, [nodeQ(catIdx, p.tree)]);
       s.example = false; s.plans.splice(i, 1); persist(); refresh();
       out.innerHTML = `<div class="verdict ok">Zrobione. ${itemHTML(p.result)} jest teraz w ekwipunku.</div>`;
     };
@@ -2442,7 +2623,7 @@ onmessage = e => {
       const items = [];
       if (st.toBuy) walk(p.tree, t => { if (t.auction) { items.push(aucLi(t)); sum += payOf(t); aucN++; } });
       p.missing.forEach((m, j) => { if (!st.found[j]) items.push(missLi(m)); });
-      if (items.length) { n += items.length; groups.push(`<div class="shopgrp"><div class="note">Do planu: ${itemHTML(p.result)}</div><ul class="shop">${items.join("")}</ul></div>`); }
+      if (items.length) { n += items.length; groups.push(`<div class="shopgrp"><div class="note">Do planu: ${itemHTML(p.result, catIdx, { node: p.tree })}</div><ul class="shop">${items.join("")}</ul></div>`); }
     });
     const tot = aucN ? aucTotalHTML(sum) : "";
     $("shopList").innerHTML = groups.length ? groups.join("") + tot : `<div class="empty">Nic do kupienia. Brakujące i aukcyjne przedmioty z zablokowanych planów pojawią się tutaj.</div>`;
@@ -2450,7 +2631,95 @@ onmessage = e => {
   }
 
   // ---- layout: views, tabs, paste bar ----
-  const VIEWS = { find: "vTarget", manual: "vTarget", best: "vBest", trash: "vTrash", shop: "vShop", plans: "vPlans", settings: "vSettings" };
+  const VIEWS = { find: "vTarget", manual: "vTarget", best: "vBest", trash: "vTrash", shop: "vShop", plans: "vPlans", compare: "vCompare", settings: "vSettings" };
+  // ---- Porównaj: two items side by side, picked from the inventory or set by hand (never saved to it) ----
+  const cmpValid = (ci, x) => x && DATA[ci].tables.base.parts.includes(x.b);
+  function cmpDefault(ci, skip = 0) {
+    const inv = slot(ci).inv, x = inv[Math.min(skip, inv.length - 1)];
+    if (x) return { p: x.p, b: x.b, s: x.s, l: !!x.l, q: x.q && x.q.length ? Math.max(...x.q) : 0 };
+    const t = DATA[ci].tables;
+    return { p: t.prefix ? t.prefix.parts[0] : "", b: t.base.parts[0], s: t.suffix ? t.suffix.parts[0] : "", l: false, q: 0 };
+  }
+  function cmpState() {
+    const c = store.cmp || (store.cmp = {});
+    if (c.ci == null || !DATA[c.ci]) c.ci = catIdx;
+    if (!cmpValid(c.ci, c.A)) c.A = cmpDefault(c.ci, 0);
+    if (!cmpValid(c.ci, c.B)) c.B = cmpDefault(c.ci, 1);
+    return c;
+  }
+  // stat rows for the table: same stat from base, prefix and suffix adds up; per-level lines compare their rate
+  function cmpRows(st) {
+    const m = new Map();
+    const put = (k, label, v, grp, lower) => { const r = m.get(k) || { label, v: 0, grp, lower }; r.v += v; m.set(k, r); };
+    if (st.def != null) put("def", "Obrona", st.def, 0);
+    if (st.dmin != null) { put("dmin", "Obrażenia minimalne", st.dmin, 0); put("dmax", "Obrażenia maksymalne", st.dmax, 0); }
+    if (st.att != null) put("att", "Ataki na rundę", st.att, 0);
+    for (const l of st.lines) {
+      const lab = l.t.replace("{}", "").replace("{}", l.v[1] ?? "").replace(/\s+/g, " ").replace(/ %/, " (%)").trim();
+      put((l.set ? "set|" : "") + l.t + "|" + (l.v[1] ?? ""), (l.set ? "zestaw: " : "") + lab, typeof l.v[0] === "number" ? l.v[0] : 1, l.set ? 2 : 1);
+    }
+    for (const r of st.req) put("req|" + r.k, r.k, r.v, 3, true);
+    return m;
+  }
+  function renderCompare() {
+    if (store.view !== "compare") return;
+    const c = cmpState(), ci = c.ci, out = $("result"), tb = DATA[ci].tables, tab = c.tab || "A";
+    $("cmpCat").value = String(ci);
+    const st = { A: itemStats(c.A, ci, c.A.q || 0), B: itemStats(c.B, ci, c.B.q || 0) };
+    const opts = (parts, v, none) => (none ? `<option value=""${v ? "" : " selected"}>bez</option>` : "") + parts.map(p => `<option${p === v ? " selected" : ""}>${esc(p)}</option>`).join("");
+    const inv = slot(ci).inv;
+    const col = side => {
+      const x = c[side], cls = qCap(x, x.q || 0);
+      const rows = []; inv.forEach((y, i) => { const qs = [...new Set(y.q || [])].sort((a, b) => b - a); (qs.length ? qs : [null]).forEach(q => rows.push({ y, i, q })); });
+      const on = r => key(r.y) === key(x) && (r.q ?? 0) === cls;
+      return `<div class="cmpcol${tab === side ? " on" : ""}" data-side="${side}">
+        <div class="cmp-h">Przedmiot ${side}</div>
+        ${rows.length ? `<ul class="cmplist" aria-label="Z ekwipunku">${rows.map(r => `<li><button type="button" data-cpick="${side}|${r.i}|${r.q ?? ""}" aria-pressed="${on(r)}">${itemHTML(r.y, ci)}${r.q != null ? qChip([r.q]) : ""}</button></li>`).join("")}</ul>` : `<div class="note">Brak przedmiotów w ekwipunku w tej kategorii. Ustaw części poniżej.</div>`}
+        <div class="cmpform">
+          <label class="chk"><input type="checkbox" data-cf="${side}|l"${x.l ? " checked" : ""}> Legendarny</label><span></span>
+          ${tb.prefix ? `<label>Prefiks<select data-cf="${side}|p">${opts(tb.prefix.parts, x.p, true)}</select></label>` : ""}
+          <label>Baza<select data-cf="${side}|b">${opts(tb.base.parts, x.b)}</select></label>
+          ${tb.suffix ? `<label>Sufiks<select data-cf="${side}|s">${opts(tb.suffix.parts, x.s, true)}</select></label>` : ""}
+          <label>Klasa<select data-cf="${side}|t">${TIERS.slice(0, x.l ? 3 : 5).map((n, i) => `<option value="${i}"${i === Math.floor(cls / 6) ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label>Ulepszenie<select data-cf="${side}|u">${[0, 1, 2, 3, 4, 5].map(i => `<option value="${i}"${i === cls % 6 ? " selected" : ""}>+${i}</option>`).join("")}</select></label>
+        </div>
+        ${st[side] ? cardHTML(st[side], "") : `<div class="verdict bad">Brak danych o tym przedmiocie.</div>`}
+      </div>`;
+    };
+    let table = "";
+    if (st.A && st.B) {
+      const a = cmpRows(st.A), b = cmpRows(st.B), keys = [...new Set([...a.keys(), ...b.keys()])];
+      const rows = keys.map(k => { const ra = a.get(k), rb = b.get(k), r = ra || rb; return { label: r.label, grp: r.grp, lower: r.lower, a: ra ? ra.v : 0, b: rb ? rb.v : 0 }; }).sort((x, y) => x.grp - y.grp);
+      const G = ["", "", "Premie zestawu", "Wymagania"];
+      let last = -1;
+      table = `<div class="cmpwrap"><table class="cmpt"><thead><tr><th>Statystyka</th><th class="n">A</th><th class="n">B</th><th class="n">B − A</th></tr></thead><tbody>${rows.map(r => {
+        const d = Math.round((r.b - r.a) * 100) / 100, good = r.lower ? d < 0 : d > 0, gh = r.grp !== last && G[r.grp] ? `<tr class="grp"><td colspan="4">${G[r.grp]}</td></tr>` : ""; last = r.grp;
+        return `${gh}<tr><td>${esc(r.label)}</td><td class="n">${r.a}</td><td class="n">${r.b}</td><td class="n ${d ? (good ? "up" : "down") : ""}">${d ? (d > 0 ? "+" : "") + d : "="}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+    }
+    out.innerHTML = `<div class="seg cmptabs" role="group" aria-label="Przedmiot"><button data-ct="A" aria-pressed="${tab === "A"}">Przedmiot A</button><button data-ct="B" aria-pressed="${tab === "B"}">Przedmiot B</button></div>
+      <div class="cmpgrid">${col("A")}${col("B")}</div>
+      ${table ? `<h3 class="sub-h">B w porównaniu z A</h3>${table}` : ""}`;
+    const save = () => { persist(); renderCompare(); };
+    out.querySelectorAll("[data-ct]").forEach(b => b.onclick = () => { c.tab = b.dataset.ct; save(); });
+    out.querySelectorAll("[data-cpick]").forEach(b => b.onclick = () => {
+      const [side, i, q] = b.dataset.cpick.split("|"), y = inv[+i];
+      c[side] = { p: y.p, b: y.b, s: y.s, l: !!y.l, q: q === "" ? 0 : +q }; save();
+    });
+    out.querySelectorAll("[data-cf]").forEach(el => el.onchange = () => {
+      const [side, f] = el.dataset.cf.split("|"), x = c[side], cls = qCap(x, x.q || 0);
+      if (f === "l") x.l = el.checked; else if (f === "t") x.q = +el.value * 6 + cls % 6; else if (f === "u") x.q = Math.floor(cls / 6) * 6 + +el.value; else x[f] = el.value;
+      x.q = qCap(x, x.q || 0); save();
+    });
+  }
+  $("cmpCat").innerHTML = DATA.map((d, i) => `<option value="${i}">${esc(catName(i))}</option>`).join("");
+  $("cmpCat").onchange = () => { const c = cmpState(); c.ci = +$("cmpCat").value; c.A = cmpDefault(c.ci, 0); c.B = cmpDefault(c.ci, 1); persist(); renderCompare(); };
+  $("cmpSwap").onclick = () => { const c = cmpState(); [c.A, c.B] = [c.B, c.A]; persist(); renderCompare(); };
+  $("cmpCopy").onclick = () => { const c = cmpState(); c.B = { ...c.A }; persist(); renderCompare(); };
+  // łatwość: one number next to the title, remembered; lowers requirements on cards and in Porównaj
+  $("easeIn").value = store.ease ? String(store.ease).replace(".", ",") : "";
+  $("easeIn").onchange = () => { const v = parseFloat($("easeIn").value.replace(",", ".")); store.ease = v > 0 ? v : 0; $("easeIn").value = store.ease ? String(store.ease).replace(".", ",") : ""; persist(); if (!pvEl.hidden) pvRender(); renderCompare(); };
+
   function setView(v, keepResult) {
     if (!VIEWS[v]) v = "find";
     if (!keepResult) cancelSearch();
@@ -2459,15 +2728,17 @@ onmessage = e => {
     store.view = v; persist();
     for (const id of new Set(Object.values(VIEWS))) $(id).hidden = id !== VIEWS[v];
     if (v === "settings") renderSettings();
+    pvHide();
     document.querySelectorAll(".navlist [data-view]").forEach(b => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-current", b.dataset.view === v ? "page" : "false"); });
     const isMan = v === "manual";
     $("tgtTitle").textContent = isMan ? "Ręczny plan" : "Szukanie ścieżki";
     $("findBtn").hidden = isMan; $("manBtn").hidden = !isMan; $("manHand").hidden = !isMan; $("manNote").hidden = !isMan;
     if (!keepResult) $("result").innerHTML = "";
     document.body.dataset.m = "view"; paintM();
+    if (v === "compare") renderCompare();
   }
   // ---- phone layout: bottom bar; Ekwipunek (with the paste bar) is its own screen ----
-  const MORE = ["best", "trash", "shop", "settings"];
+  const MORE = ["best", "trash", "shop", "compare", "settings"];
   function paintM() {
     const m = document.body.dataset.m || "view", v = store.view || "find";
     document.querySelectorAll(".mnav [data-mv]").forEach(b => {

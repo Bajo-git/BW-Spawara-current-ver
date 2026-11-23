@@ -22,8 +22,10 @@ between the two (each browser and each address keeps its own).
 | Path | What it is |
 | --- | --- |
 | `src/app.js` | The whole app: engines, UI, storage. `/*DATA*/` is replaced by the sheet data at build time |
-| `src/template.html` | Page markup and styles. `/*APP*/` is replaced by the app script |
+| `src/template.html` | Page markup and styles. `/*APP*/` is replaced by the app script, `/*STATS*/` by the item stats |
 | `data/r21.json` | Sheet data the app uses (R21): per category, part names and result tables |
+| `data/stats.json` | Item stats for the preview card and Porównaj (bases, affixes, 30 qualities, requirements), built by `tools/build-stats.js` |
+| `tools/build-stats.js` | Builds `data/stats.json` from the Bloodwars Build Planner's database (`node tools/build-stats.js bwdata.json`); maps every sheet name to it |
 | `data/r21-raw.json` | The same sheet as the parser reads it (name pairs) |
 | `tools/parse_sheet.py` | Reads the sheet `.xlsx` into the raw form |
 | `tools/to_matrix.py` | Turns the raw form into the app's tables; enforces A + A = A and warns where the sheet disagrees |
@@ -77,6 +79,7 @@ Run from the repo root; page paths are relative.
 | `node tests/filtcheck.js index.html` | Manual-plan filter matches names across tier numbers |
 | `node tests/cssdiff.js PAGE outdir` | Screenshots of 12 screens, to compare two builds pixel by pixel |
 | `node tests/bench.js OLD.html NEW.html` | Search and highest-craft timings, old vs new |
+| `node tests/preview.js index.html` | Item preview: quality from the paste, chips, hover card, łatwość, a combine result's quality picker, Porównaj (table, remembered, inventory untouched), the phone sheet |
 | `node tests/stones.js index.html [outdir]` | Routes through intermediate items: the user's armoury with one item locked; the progress bar names each variant, a complete route from own items appears, the switch to the direct route works |
 | `node tests/optfast.js index.html 300 999` | Random inventories: wherever Najszybsza has a complete route, Optymalna must show one or offer it in the box (expect `NOT full and not offered in 0`) |
 | `node tests/fastbench.js OLD.html NEW.html 80` | Najszybsza against the proven shortest route on random 14-item inventories (`SIZE=24` for bigger ones, compared with each other) |

@@ -197,8 +197,9 @@
 - P9 reframed: support several sheets (at least 3 more servers), user picks the server; later.
 - P10 several targets: mostly covered by plans; only joint allocation is missing; not scheduled.
 
-## Item preview (mockup ready, not built)
-- Hover/tap card with stats on inactive items (inventory, Przeróbka złomu, route trees, shopping list); not on Ręczny plan cards.
-- Name colours from the planner: prefix #8fbcff, suffix #f6a3c4 (auction blue #6fb0f0 would then clash; recolour it).
-- Needs: keep quality + upgrade from the armoury paste; embed the stats DB (~1 MB raw, trim to the needed fields); a
-  character-level and default-quality setting. Research and scripts: research/2026-11-item-preview/.
+## Item preview (done in v57)
+- Card on hover/tap with stats from data/stats.json; quality kept from the paste (chips); a combine result defaults
+  to its worse ingredient and a pick is saved with plans; łatwość next to the title; Porównaj view; blue/pink names,
+  silver auction, plan colours 1 and 5 changed.
+- Maybe later: keyboard focus for the card (Porównaj covers keyboard use today); a compacter stats.json (column
+  format would save ~200 KB); recolour the "W planie" labels if 6 colours prove too close.

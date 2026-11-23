@@ -9,8 +9,8 @@
 :root {
   --bg: #0a0809; --surface: #141011; --sunk: #1d1718; --bar: #2a2324; --ink: #f4efef; --muted: #a8999a; --line: #352b2c;
   --accent: #a3121b; --accent-hi: #e0323b; --accent-ink: #ffffff;
-  --prefix: #f3a9a9; --suffix: #e6c47e; --ok: #6cc193; --warn: #e5873a; --leg: #d98a1f; --leg-ink: #140b02;
-  --auc: #6fb0f0; --dear: #ff5a6a; --gold: #e2b93b;
+  --prefix: #8fbcff; --suffix: #f6a3c4; --prefix-bg: #1b2b45; --suffix-bg: #3d1b2b; --set: #f0c865; --ok: #6cc193; --warn: #e5873a; --leg: #d98a1f; --leg-ink: #140b02;
+  --auc: #c7ced6; --dear: #ff5a6a; --gold: #e2b93b;
   --display: "Grenze Gotisch", "UnifrakturMaguntia", Georgia, serif;
   --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -250,7 +250,7 @@ select, textarea, input { color-scheme: dark; }
 .zoomhint { position: absolute; left: 10px; bottom: 10px; font-size: .72rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; z-index: 2; pointer-events: none; }
 .tcard.root { border-color: var(--accent-hi) !important; box-shadow: 0 0 0 1px var(--accent-hi), 0 0 22px rgba(208,24,34,.35); }
 /* compact "L" legendary badge where space is tight */
-.tcard .leg, .mopt .leg, ul.shop .leg, .plan-main .leg, .alt .leg, .chip .leg { font-size: 0; padding: 1px 5px; margin-right: 5px; }
+.tcard .leg, .mopt .leg, .cmplist .leg, ul.shop .leg, .plan-main .leg, .alt .leg, .chip .leg { font-size: 0; padding: 1px 5px; margin-right: 5px; }
 .tcard .leg::after, .mopt .leg::after, ul.shop .leg::after, .plan-main .leg::after, .alt .leg::after, .chip .leg::after { content: "L"; font-size: .66rem; }
 /* manual plan option colours */
 .mopt.c-own { border: 2px solid var(--ok); }
@@ -393,7 +393,7 @@ details.treebox[open] > summary::before { content: "▾ "; }
   .mmore button.on { background: var(--sunk); color: var(--accent-hi); }
 }
 
-.pc0 { --pc: #f08a8a; } .pc1 { --pc: #5fd0c0; } .pc2 { --pc: #b59cff; } .pc3 { --pc: #e8c25a; } .pc4 { --pc: #7fb6ff; } .pc5 { --pc: #c3dd6e; }
+.pc0 { --pc: #ff6b5e; } .pc1 { --pc: #5fd0c0; } .pc2 { --pc: #b59cff; } .pc3 { --pc: #e8c25a; } .pc4 { --pc: #ffa94d; } .pc5 { --pc: #c3dd6e; }
 .planno { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 6px; background: var(--pc, var(--muted)); color: #140b0c; font: 700 .78rem var(--mono); margin-right: 4px; }
 .pill.plan[class*="pc"] { color: var(--pc); background: color-mix(in srgb, var(--pc) 13%, transparent); }
 .pill.plan.multi b { color: var(--pc); }
@@ -445,11 +445,77 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
   .sheetdlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0; }
   .sheet-legend .ramp { width: 100px; }
 }
+/* ---- item preview card (hover on desktop, bottom sheet on touch) and Porównaj ---- */
+.brand { display: grid; gap: 8px; }
+.easebox { display: flex; align-items: center; gap: 6px; padding: 0 10px 14px; font-size: .82rem; color: var(--muted); }
+.easebox input { width: 64px; font: inherit; font-size: .9rem; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--sunk); color: var(--ink); text-align: right; }
+.qchip { display: inline-block; font: 500 .72rem var(--mono); color: #d9d2d6; background: var(--bar); border-radius: 6px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; vertical-align: 1px; }
+[data-pv] { cursor: help; }
+.tcard [data-pv], .inv-name [data-pv] { cursor: inherit; }
+.pv { position: fixed; z-index: 60; width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
+.pv[hidden] { display: none; }
+.pvback { position: fixed; inset: 0; z-index: 59; background: rgba(0,0,0,.6); border: 0; padding: 0; }
+.pv.sheet { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-width: none; max-height: 82vh; }
+.pv.sheet .icard { border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.icard { background: #171213; color: var(--ink); border: 1px solid #4a3536; border-radius: 12px; box-shadow: 0 14px 36px rgba(0,0,0,.6); padding: 14px 16px; font-size: .9rem; line-height: 1.4; }
+.icard .ic-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .78rem; color: var(--muted); margin-bottom: 2px; }
+.icard .ic-q { font-family: var(--mono); color: #d9d2d6; }
+.icard .ic-name { font-size: 1.2rem; font-weight: 700; line-height: 1.2; margin-bottom: 10px; }
+.icard .ic-name .p { color: var(--prefix); } .icard .ic-name .s { color: var(--suffix); } .icard .ic-name .b { color: #e9e1e3; }
+.icard .ic-head { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.icard .ic-box { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; min-width: 70px; }
+.icard .ic-box small { display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.icard .ic-box b { font: 500 1.1rem var(--mono); }
+.icard .ic-grp + .ic-grp { margin-top: 8px; }
+.icard .ic-chip { display: inline-block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; border-radius: 5px; padding: 1px 7px; background: var(--bar); color: #d9d2d6; }
+.icard .ic-chip.p { background: var(--prefix-bg); color: var(--prefix); } .icard .ic-chip.s { background: var(--suffix-bg); color: var(--suffix); }
+.icard ul { list-style: none; margin: 3px 0 0; padding: 0 0 0 2px; }
+.icard li.neg { color: #f0a35e; }
+.icard .ic-set { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: .84rem; color: #b9abac; }
+.icard .ic-set b { color: var(--set); font-size: .78rem; }
+.icard .ic-sec { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.icard .ic-lbl { font-size: .78rem; color: var(--muted); margin-bottom: 4px; }
+.icard .ic-req { display: flex; flex-wrap: wrap; gap: 5px; }
+.icard .ic-req span { font: 500 .76rem var(--mono); background: var(--bar); border-radius: 6px; padding: 2px 7px; }
+.icard .ic-seg { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.icard .ic-seg button { font: inherit; font-size: .78rem; border-radius: 6px; padding: 4px 8px; min-height: 30px; cursor: pointer; background: var(--sunk); color: #d9d2d6; border: 1px solid var(--line); }
+.icard .ic-seg button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent-hi); }
+.icard .ic-close { margin-top: 12px; width: 100%; min-height: 44px; }
+@media (pointer: coarse) { .icard .ic-seg button { min-height: 40px; min-width: 40px; } }
+.cmpgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cmpcol { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.cmpcol .icard { box-shadow: none; }
+.cmp-h { font: 700 .8rem var(--mono); color: var(--muted); }
+.cmplist { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); }
+.cmplist button { width: 100%; text-align: left; font: inherit; font-size: .88rem; background: none; color: inherit; border: 0; border-top: 1px solid var(--line); padding: 7px 10px; cursor: pointer; }
+.cmplist li:first-child button { border-top: 0; }
+.cmplist button:hover, .cmplist button[aria-pressed="true"] { background: #231b1c; }
+.cmpform { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cmpform label { display: grid; gap: 2px; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cmpform label.chk { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: .88rem; color: var(--ink); }
+.cmpform select { font: inherit; font-size: .9rem; text-transform: none; letter-spacing: 0; }
+.cmptabs { display: none; }
+table.cmpt { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.cmpt th { text-align: left; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; padding: 4px 6px; }
+table.cmpt td { border-top: 1px solid var(--line); padding: 5px 6px; }
+table.cmpt td.n { font-family: var(--mono); text-align: right; white-space: nowrap; }
+table.cmpt th.n { text-align: right; }
+table.cmpt td.up { color: var(--ok); } table.cmpt td.down { color: #f0a35e; }
+table.cmpt tr.grp td { color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; border-top: 0; padding-top: 12px; }
+@media (max-width: 700px) {
+  .easebox { padding: 0; }
+  .brand { grid-template-columns: 1fr auto; align-items: center; }
+  .cmptabs { display: flex; }
+  .cmpgrid { grid-template-columns: 1fr; }
+  .cmpcol:not(.on) { display: none; }
+}
 </style>
 
 <div class="app">
   <aside class="side">
-    <h1>Warsztat Anżeja</h1>
+    <div class="brand"><h1>Warsztat Anżeja</h1>
+      <label class="easebox" for="easeIn" title="Obniża wymagania pokazywane na kartach przedmiotów">Łatwość <input id="easeIn" inputmode="decimal" placeholder="0" aria-describedby="easeHint"> %</label>
+      <span id="easeHint" hidden>Procent łatwości obniża wymagania przedmiotów na kartach i w Porównaj.</span></div>
     <nav class="navlist" aria-label="Widoki">
       <button class="nav grp" id="navWeld" aria-expanded="true"><span>Spawanie</span><span class="chev" aria-hidden="true">▾</span></button>
       <div class="subnav" id="weldSub">
@@ -460,6 +526,7 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
       </div>
       <button class="nav" data-view="shop"><span>Lista zakupów</span><span class="count" id="shopCount"></span></button>
       <button class="nav" data-view="plans"><span>Plany</span><span class="count" id="planCount"></span></button>
+      <button class="nav" data-view="compare"><span>Porównaj</span></button>
       <button class="nav" data-view="settings"><span>Ustawienia</span></button>
     </nav>
     <div class="foot">Planer łączenia przedmiotów Bloodwars · dane z arkusza R21</div>
@@ -564,6 +631,15 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
           <ul class="plans" id="planList"></ul>
         </section>
 
+        <section class="panel" id="vCompare" aria-labelledby="cmp-h" hidden>
+          <h2 id="cmp-h">Porównaj <small>Dwa przedmioty obok siebie. Zmiany tutaj nie ruszają ekwipunku.</small></h2>
+          <div class="row">
+            <label class="f cmpcat" for="cmpCat">Rodzaj przedmiotu<select id="cmpCat"></select></label>
+          </div>
+          <div class="row"><button class="btn small" id="cmpSwap">Zamień A ↔ B</button><button class="btn small" id="cmpCopy">Kopiuj A → B</button></div>
+          <div class="note">Wybierz przedmiot z ekwipunku albo ustaw części i jakość ręcznie. Wymagania uwzględniają łatwość.</div>
+        </section>
+
         <section class="panel" id="vSettings" aria-labelledby="set-h" hidden>
           <div class="row"><button class="btn small" id="setBack">← Wróć</button></div>
           <h2 id="set-h">Ustawienia <small>Wspólne dla wszystkich kategorii, zapisane w tej przeglądarce</small></h2>
@@ -596,7 +672,7 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
 
   <!-- phone layout: bottom bar (hidden on wider screens) -->
   <div class="mmore" id="mMore" hidden>
-    <button data-mv="best">Najlepszy możliwy</button><button data-mv="trash">Przeróbka złomu</button><button data-mv="shop">Lista zakupów</button><button data-mv="settings">Ustawienia</button>
+    <button data-mv="best">Najlepszy możliwy</button><button data-mv="trash">Przeróbka złomu</button><button data-mv="shop">Lista zakupów</button><button data-mv="compare">Porównaj</button><button data-mv="settings">Ustawienia</button>
   </div>
   <nav class="mnav" aria-label="Widoki">
     <button data-mv="find"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span>Szukaj</span></button>
@@ -608,6 +684,7 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
   
 </div>
 
+<script type="application/json" id="stats">/*STATS*/</script>
 <script>
 /*APP*/
 </script>

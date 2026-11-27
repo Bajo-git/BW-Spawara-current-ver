@@ -5,8 +5,8 @@ const DATA = /*DATA*/;
 function makeEngine(DATA, store) {
   const api = { onPhase: null };
   const phase = text => { if (api.onPhase) api.onPhase(text); };
-  const key = it => `${it.p}|${it.b}|${it.s}|${it.l ? 1 : 0}`;
-  const fromKey = k => { const [p, b, s, l] = k.split("|"); return { p, b, s, l: l === "1" }; };
+  const key = it => `${it.p}|${it.b}|${it.s}|${it.l ? 1 : 0}${it.e ? "|e" + it.e : ""}`;
+  const fromKey = k => { const [p, b, s, l, e] = k.split("|"); return { p, b, s, l: l === "1", ...(e ? { e: +e.slice(1) } : {}) }; };
   const bitsOf = m => { const r = []; for (let x = m; x; x &= x - 1) r.push(31 - Math.clz32(x & -x)); return r; };
   const popcnt = m => { let c = 0; while (m) { m &= m - 1; c++; } return c; };
   // for a part set: its highest value (the value itself when it holds one), and whether it holds one
@@ -760,9 +760,24 @@ function makeEngine(DATA, store) {
     const n = DATA[ci].name;
     if (!store[n]) store[n] = { inv: (EXAMPLES[n] || []).map(x => ({ ...x })), example: !!EXAMPLES[n], target: null, plans: [] };
     if (!store[n].plans) store[n].plans = [];
+    if (!store[n].ev) splitHigh(store[n]);
     return store[n];
   };
 
+
+  // Epicki and Starożytny copies (quality class 18+) are separate items that never enter crafting; saves
+  // made before they were split off keep them among the ordinary copies, so they are moved out once
+  function splitHigh(s) {
+    s.ev = 1;
+    const out = [];
+    for (const x of s.inv) {
+      if (x.e || !x.q || !x.q.some(q => q >= 18)) continue;
+      for (const q of x.q.filter(q => q >= 18)) { const e = Math.floor(q / 6); let y = out.find(z => z.e === e && key(z) === key({ ...x, e })); if (!y) out.push(y = { p: x.p, b: x.b, s: x.s, l: !!x.l, n: 0, lock: 0, e, q: [] }); y.n++; y.q.push(q); }
+      x.n -= x.q.filter(q => q >= 18).length; x.q = x.q.filter(q => q < 18); if (!x.q.length) delete x.q; if ((x.lock || 0) > x.n) x.lock = Math.max(0, x.n);
+    }
+    s.inv = s.inv.filter(x => x.n > 0).concat(out);
+    for (const a of s.auction || []) if (!a.e && a.q >= 18) a.e = Math.floor(a.q / 6);
+  }
 
   // ---- rendering helpers ----
   // Polish plural forms: 1 przedmiot, 2-4 przedmioty, 5+ przedmiotów
@@ -777,10 +792,10 @@ function makeEngine(DATA, store) {
   // item name with each part's tier (its position in the sheet) in small print: krwawy¹² bandana⁹ krwi¹¹
   const tierSup = v => v > 0 ? `<sup class="tier">${v}</sup>` : "";
   const itemHTML = (it, ci = catIdx, pv) => { const C = compile(ci);
-    return `<span class="item"${pv ? pvAttr(it, ci, pv) : ""}>${it.l ? '<span class="leg">Legendarny</span>' : ""}${pv && pv.qs ? tierBadge(pv.qs) : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
-  const itemText = it => [it.l ? "legendarny" : "", it.p, it.b, it.s].filter(Boolean).join(" ");
-  // Epicki and Starożytny copies get a letter like the legendary "L": silver E, purple S (the best known copy decides)
-  const tierBadge = qs => { const t = qs && qs.length ? Math.floor(Math.max(...qs) / 6) : 0; return t >= 3 ? `<span class="tierb t${t}" title="${t === 3 ? "Epicki" : "Starożytny"}">${t === 3 ? "E" : "S"}</span>` : ""; };
+    return `<span class="item"${pv ? pvAttr(it, ci, pv) : ""}>${it.e ? tierBadge(it.e) : it.l ? '<span class="leg">Legendarny</span>' : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
+  const itemText = it => [it.e === 4 ? "starożytny" : it.e === 3 ? "epicki" : it.l ? "legendarny" : "", it.p, it.b, it.s].filter(Boolean).join(" ");
+  // Epicki and Starożytny items carry a letter like the legendary "L" (silver E, purple S), shown instead of it
+  const tierBadge = e => `<span class="tierb t${e}" title="${e === 3 ? "Epicki" : "Starożytny"} · poza łączeniem">${e === 3 ? "E" : "S"}</span>`;
   // ---- item stats: preview card and Porównaj ----
   // data/stats.json comes from the Bloodwars Build Planner's database (tools/build-stats.js); parsed on first use.
   // Quality class 0..29 = tier * 6 + upgrade (+0..+5). Legendary items exist only up to Doskonały +5 (class 17).
@@ -888,7 +903,7 @@ function makeEngine(DATA, store) {
     const qs = [...new Set(e.node ? (e.node.wild ? [] : e.node.auction ? aucQs(e.ci, it) : invQs(e.ci, it)) : e.qs || [])].sort((a, b) => b - a);
     if (qs.length) return { cls: e.sel ?? qs[0], known: qs, pick: c => { e.sel = c; } };
     const tk = e.ci + "|" + key(it);
-    return { cls: qCap(it, tmpQ.get(tk) ?? 0), pick: c => tmpQ.set(tk, c) };
+    return { cls: qCap(it, tmpQ.get(tk) ?? (it.e ? it.e * 6 : 0)), pick: c => tmpQ.set(tk, c) };
   }
   const pvEl = document.createElement("div"); pvEl.className = "pv"; pvEl.hidden = true;
   pvEl.setAttribute("role", "dialog"); pvEl.setAttribute("aria-label", "Statystyki przedmiotu");
@@ -983,12 +998,13 @@ function makeEngine(DATA, store) {
     html += sel("b", "Baza", C.B, baseFirst);
     html += C.hasS ? sel("s", "Sufiks", C.S, affixFirst) : `<label class="f">Sufiks<select disabled><option>Brak w tej kategorii</option></select></label>`;
     html += `<label class="f" for="${opts.idPrefix}-l">Legendarny<select id="${opts.idPrefix}-l" data-kind="l">${opts.mode === "target" ? '<option value="*">Obojętnie</option><option value="1">Tak</option><option value="0">Nie</option>' : '<option value="0">Nie</option><option value="1">Tak</option>'}</select></label>`;
+    if (opts.mode === "own") html += `<label class="f" for="${opts.idPrefix}-e">Klasa<select id="${opts.idPrefix}-e" data-kind="e"><option value="">Zwykły – Doskonały</option><option value="3">Epicki</option><option value="4">Starożytny</option></select></label>`;
     if (opts.qty) html += `<label class="f" for="${opts.idPrefix}-n">Ilość<input id="${opts.idPrefix}-n" type="number" min="1" max="99" value="1"></label>`;
     el.innerHTML = html;
   }
   const read = el => {
     const v = k => { const s = el.querySelector(`[data-kind="${k}"]`); return s ? s.value : ""; };
-    return { p: v("p"), b: v("b"), s: v("s"), l: v("l") };
+    return { p: v("p"), b: v("b"), s: v("s"), l: v("l"), e: v("e") };
   };
 
   // ---- locks and plans: which copies are free to use ----
@@ -997,11 +1013,12 @@ function makeEngine(DATA, store) {
     const s = slot(ci), C = compile(ci);
     const avail = new Map();
     for (const e of s.inv) {
+      if (e.e) continue; // Epicki / Starożytny never enter crafting
       const k = key(e);
       avail.set(k, (avail.get(k) || 0) + e.n - Math.min(e.lock || 0, e.n));
     }
     const auc = new Map();
-    for (const e of (s.auction || [])) { const k = key(e); auc.set(k, (auc.get(k) || 0) + e.n); }
+    for (const e of (s.auction || [])) { if (e.e) continue; const k = key(e); auc.set(k, (auc.get(k) || 0) + e.n); }
     // reservedBy / aucBy: item key → Map(plan index → copies), for the "W planie N" labels
     const reserved = new Map(), aucReserved = new Map(), status = [], reservedBy = new Map(), aucBy = new Map();
     const mark = (by, k, pi) => { let m = by.get(k); if (!m) by.set(k, m = new Map()); m.set(pi, (m.get(pi) || 0) + 1); };
@@ -1046,6 +1063,7 @@ function makeEngine(DATA, store) {
   function aucCopies(ci = catIdx) {
     const by = new Map();
     for (const e of (slot(ci).auction || [])) {
+      if (e.e) continue;
       const k = key(e); if (!by.has(k)) by.set(k, []);
       for (let i = 0; i < e.n; i++) by.get(k).push({ price: e.price ?? null, pk: e.price == null ? "none" : e.pk || "manual" });
     }
@@ -1087,7 +1105,7 @@ function makeEngine(DATA, store) {
   function invAdd(s, it, n = 1, qs) {
     const ex = s.inv.find(x => key(x) === key(it)), add = (qs || []).filter(q => q != null);
     if (ex) { ex.n += n; if (add.length) (ex.q ||= []).push(...add); }
-    else s.inv.push({ p: it.p, b: it.b, s: it.s, l: !!it.l, n, lock: 0, ...(add.length ? { q: add } : {}) });
+    else s.inv.push({ p: it.p, b: it.b, s: it.s, l: !!it.l, n, lock: 0, ...(it.e ? { e: it.e } : {}), ...(add.length ? { q: add } : {}) });
   }
   // removing copies: a given quality if known, else the best one (routes use the best copy)
   function invRemove(s, k, n = 1, q) {
@@ -1195,7 +1213,7 @@ function makeEngine(DATA, store) {
   // updates its price instead of adding a copy
   function aucAdd(s, it, x = {}) {
     s.auction ||= [];
-    const e = { p: it.p, b: it.b, s: it.s, l: !!it.l, n: 1, price: x.price ?? null, pk: x.price == null ? "none" : x.pk, end: x.end || "", ...(x.q != null ? { q: x.q } : {}) };
+    const e = { p: it.p, b: it.b, s: it.s, l: !!it.l, ...(it.e ? { e: it.e } : {}), n: 1, price: x.price ?? null, pk: x.price == null ? "none" : x.pk, end: x.end || "", ...(x.q != null ? { q: x.q } : {}) };
     const ex = e.end && s.auction.find(y => y.end === e.end && key(y) === key(e));
     if (ex) { ex.price = e.price; ex.pk = e.pk; if (x.q != null) ex.q = x.q; return false; }
     s.auction.push(e); return true;
@@ -1249,7 +1267,7 @@ function makeEngine(DATA, store) {
     el.innerHTML = list.map((x, i) => {
       const rs = inPlan.get(i) || 0, price = x.price ?? null, dear = tooDear(x);
       const hidden = dear && store.affordOnly;
-      return `<li class="${dear ? "dear" : ""}${hidden ? " skipped" : ""}"><div class="inv-name" draggable="true" data-dk="${esc(key(x))}#a" title="Przeciągnij na element ręcznego planu">${itemHTML(x, catIdx, { qs: x.q != null ? [x.q] : [] })}${x.q != null ? qChip([x.q]) : ""}${x.n > 1 ? `<span class="pill">×${x.n}</span>` : ""}${rs ? planPill(A.aucBy, key(x)) : ""}${dear ? `<span class="pill bad">${hidden ? "pomijany" : "za drogo"}</span>` : ""}</div>
+      return `<li class="${dear ? "dear" : ""}${hidden ? " skipped" : ""}"><div class="inv-name"${x.e ? ' title="Epickie i starożytne przedmioty są poza planowaniem; są w Porównaj."' : ` draggable="true" data-dk="${esc(key(x))}#a" title="Przeciągnij na element ręcznego planu"`}>${itemHTML(x, catIdx, { qs: x.q != null ? [x.q] : [] })}${x.q != null ? qChip([x.q]) : ""}${x.n > 1 ? `<span class="pill">×${x.n}</span>` : ""}${rs ? planPill(A.aucBy, key(x)) : ""}${dear ? `<span class="pill bad">${hidden ? "pomijany" : "za drogo"}</span>` : ""}</div>
         <label class="price" title="${x.pk === "bid" ? `Najwyższa oferta; przebicie o 5% kosztuje ${fmt(payOf(x))} kk` : x.pk === "min" ? "Cena minimalna" : price == null ? "Brak oferty i ceny minimalnej" : "Cena wpisana ręcznie"}"><span>${x.pk === "bid" ? "oferta" : x.pk === "min" ? "min." : price == null ? "" : "cena"}</span><input data-price="${i}" inputmode="numeric" value="${price == null ? "" : fmt(price)}" placeholder="brak" aria-label="Cena">${x.pk === "bid" && price != null ? `<span class="pay">→ ${fmt(payOf(x))}</span>` : ""}</label>
         <button class="btn small" data-bought="${i}" title="Przenosi do ekwipunku i odejmuje cenę od kasy">Kupione</button>
         <button class="btn small ghost" data-lost="${i}" title="Usuwa jeden z listy">Utracone</button></li>`;
@@ -1399,8 +1417,9 @@ function makeEngine(DATA, store) {
       const lk = Math.min(x.lock || 0, x.n), rs = A.reserved.get(key(x)) || 0;
       const lockLabel = !lk ? "Zablokuj" : x.n === 1 ? "Zablokowany" : `Zablokowane ${lk}/${x.n}`;
       return `<li class="${lk === x.n ? "is-locked" : ""}">
-        <div class="inv-name" draggable="true" data-dk="${esc(key(x))}" title="Przeciągnij na element ręcznego planu">${itemHTML(x, catIdx, { qs: x.q || [] })}${qChip(x.q)}${rs ? planPill(A.reservedBy, key(x)) : ""}</div>
-        <button class="lockbtn${lk ? " on" : ""}" data-lock="${i}" aria-pressed="${lk > 0}" title="Zablokowanych przedmiotów nic nie użyje">${lockLabel}</button>
+        ${x.e ? `<div class="inv-name">${itemHTML(x, catIdx, { qs: x.q || [] })}${qChip(x.q)}</div>
+        <span class="pill high" title="Epickie i starożytne przedmioty łączą się innymi zasadami (np. epicki nadaje swoją jakość legendarnemu Doskonały +5), więc planowanie ich nie używa. Są w Porównaj.">poza łączeniem</span>` : `<div class="inv-name" draggable="true" data-dk="${esc(key(x))}" title="Przeciągnij na element ręcznego planu">${itemHTML(x, catIdx, { qs: x.q || [] })}${qChip(x.q)}${rs ? planPill(A.reservedBy, key(x)) : ""}</div>
+        <button class="lockbtn${lk ? " on" : ""}" data-lock="${i}" aria-pressed="${lk > 0}" title="Zablokowanych przedmiotów nic nie użyje">${lockLabel}</button>`}
         <span class="qty"><button data-i="${i}" data-d="-1" aria-label="Jeden mniej">−</button><span>${x.n}</span><button data-i="${i}" data-d="1" aria-label="Jeden więcej">+</button></span>
         <button class="x" data-del="${i}" aria-label="Usuń">×</button></li>`;
     }).join("");
@@ -1423,7 +1442,7 @@ function makeEngine(DATA, store) {
     const s = slot(); const raw = read($("addPicker"));
     if (s.example) { s.inv = []; s.example = false; }
     const n = Math.min(99, Math.max(1, parseInt($("add-n").value) || 1));
-    invAdd(s, { p: raw.p, b: raw.b, s: raw.s, l: raw.l === "1" }, n);
+    invAdd(s, { p: raw.p, b: raw.b, s: raw.s, l: raw.l === "1", ...(raw.e ? { e: +raw.e } : {}) }, n);
     persist(); refresh();
   };
   $("clearInv").onclick = () => { const s = slot(); s.inv = []; s.example = false; persist(); refresh(); $("result").innerHTML = ""; };
@@ -1490,7 +1509,7 @@ function makeEngine(DATA, store) {
         for (let k = Math.max(lastEnd, i - 4); k < i; k++) { const t = QWORDS.findIndex(w => toks[k].startsWith(w)); if (t >= 0) tier = t + 1; }
         let plus = 0;
         if (/^[1-5]$/.test(toks[j] || "") && line.includes(`(+${toks[j]})`)) { plus = +toks[j]; j++; }
-        const item = { p, b: base.part, s, l };
+        const item = { p, b: base.part, s, l, ...(tier >= 3 ? { e: tier } : {}) };
         if (!found.has(base.ci)) found.set(base.ci, new Map());
         const g = found.get(base.ci), k = key(item), prev = g.get(k);
         g.set(k, { item, n: (prev?.n || 0) + 1, qs: [...(prev?.qs || []), qCap(item, tier * 6 + plus)] });
@@ -1644,7 +1663,9 @@ onmessage = e => {
     };
     const spare = tree ? "pasuje do reguł, ale ta ścieżka go nie potrzebowała" : "pasuje do reguł, ale nie dał się połączyć w cel";
     const rows = new Map(), add = (it, why, n) => { if (n <= 0) return; const k = key(it) + "|" + why; const r = rows.get(k); if (r) r.n += n; else rows.set(k, { it, why, n }); };
+    const HIGH = "epicki / starożytny: łączy się innymi zasadami, poza planowaniem";
     for (const e of s.inv) {
+      if (e.e) { add(e, HIGH, e.n); continue; }
       const k = key(e), lk = Math.min(e.lock || 0, e.n), rs = A.reserved.get(k) || 0, us = used.get(k) || 0;
       add(e, "zablokowany", lk); add(e, "zarezerwowany w planie", rs);
       add(e, rule(e) || spare, e.n - lk - rs - us);
@@ -1652,6 +1673,7 @@ onmessage = e => {
     // auction listings: copies reserved by plans and copies this route buys are taken off once in total
     const resA = new Map(A.aucReserved), usedA = new Map([...used].filter(([k]) => k.endsWith("#a")).map(([k, c]) => [k.slice(0, -2), c]));
     for (const e of (s.auction || [])) {
+      if (e.e) { add(e, "aukcja: " + HIGH, e.n); continue; }
       const k = key(e); let left = e.n;
       const off = m => { const c = Math.min(left, m.get(k) || 0); m.set(k, (m.get(k) || 0) - c); left -= c; return c; };
       add(e, "aukcja: zarezerwowany w planie", off(resA));

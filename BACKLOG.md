@@ -197,6 +197,12 @@
 - P9 reframed: support several sheets (at least 3 more servers), user picks the server; later.
 - P10 several targets: mostly covered by plans; only joint allocation is missing; not scheduled.
 
+## v59
+- Epicki / Starożytny copies are separate items ("poza łączeniem"), kept out of every crafting pool; E / S badge
+  wherever the name shows, in place of L; Dodaj ręcznie has Klasa; older saves are split once.
+- Not planned (by decision): the game's Epicki rule (Epicki + legendary Doskonały +5 gives the legendary item
+  Epicki quality, the Epicki item is destroyed).
+
 ## v58
 - Auction colour gold; Epicki / Starożytny: silver E / purple S badges and chips; every tier offered for legendary
   items (legendary bonus only below Epicki).

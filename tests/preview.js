@@ -71,6 +71,23 @@ const { chromium } = require('playwright'); const fs = require('fs'), path = req
   ok(await pg.locator('[data-cf="A|t"] option').count() === 5, 'Porównaj: legendary keeps all five tiers');
   await pg.selectOption('[data-cf="A|t"]', '4');
   ok(!(await pg.$('.cmpcol[data-side=A] .icard .leg')), 'legendary at Starożytny shows no legendary bonus');
+  // Epicki / Starożytny never enter crafting: the same items as ordinary copies combine, as Epicki they don't
+  const trashSteps = async text => {
+    await pg.evaluate(() => { localStorage.setItem('bw-forge-v2', JSON.stringify({ cat: 1, view: 'trash' })); }); await pg.reload();
+    await pg.fill('#pasteBox', text); await pg.click('#pasteGo'); if (await pg.$('#pasteReplace')) await pg.click('#pasteReplace');
+    await pg.click('#trashBtn'); await pg.waitForTimeout(200); return pg.locator('#result ol.steps > li').count();
+  };
+  const plain = fs.readFileSync(path.join(__dirname, 'fixtures', 'zbrojownia-kaliguli.txt'), 'utf8');
+  const high = plain.replace(/(Dobr[yae]|Doskonał[yae]) /g, 'Epicka ');
+  const nPlain = await trashSteps(plain), nHigh = await trashSteps(high), inSteps = await pg.locator('#result ol.steps .tierb').count();
+  ok(nPlain > nHigh && inSteps === 0, `Przeróbka złomu (Klata): ${nPlain} steps from the paste, ${nHigh} once its Dobry/Doskonały copies are Epicki, none of them in a step`);
+  const nHighInv = await pg.evaluate(() => JSON.parse(localStorage.getItem('bw-forge-v2'))['Klata'].inv.filter(x => x.e).length);
+  await pg.click('button.nav[data-view=find]');
+  ok(await pg.locator('#invList li .pill.high').count() === nHighInv && nHighInv > 0 && await pg.locator('#invList li:has(.pill.high) [draggable=true]').count() === 0, 'Epicki rows: "poza łączeniem", not draggable');
+  // added by hand as legendary + Epicki: E wins over L
+  await pg.click('.addbox summary'); await pg.selectOption('#add-l', '1'); await pg.selectOption('#add-e', '3'); await pg.click('#addBtn');
+  const last = pg.locator('#invList li').last();
+  ok(await last.locator('.tierb.t3').count() === 1 && await last.locator('.leg').count() === 0, 'legendary + Epicki added by hand shows E, not L');
   // phone: tap opens a bottom sheet
   const ph = await b.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   ph.on('pageerror', e => errs.push(e.message));

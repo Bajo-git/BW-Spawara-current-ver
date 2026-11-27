@@ -197,6 +197,12 @@
 - P9 reframed: support several sheets (at least 3 more servers), user picks the server; later.
 - P10 several targets: mostly covered by plans; only joint allocation is missing; not scheduled.
 
+## v60
+- Direct pair safety net: every search checks pairs of own free items that make the target in one combine and
+  offers the route (Najszybsza shows it). Found via the user's case: target pajęczy · dowolna baza · celności with
+  pajęcza apaszka celności owned; apaszka already fits the target, so routes kept it out.
+- Open: whether Optymalna should itself prefer such a pair; deeper version (3 own items, 2 combines) if misses recur.
+
 ## v59
 - Epicki / Starożytny copies are separate items ("poza łączeniem"), kept out of every crafting pool; E / S badge
   wherever the name shows, in place of L; Dodaj ręcznie has Klasa; older saves are split once.

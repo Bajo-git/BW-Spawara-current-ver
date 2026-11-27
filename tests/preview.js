@@ -58,6 +58,19 @@ const { chromium } = require('playwright'); const fs = require('fs'), path = req
   ok(/Starożytny/.test(await pg.$eval('.cmpcol[data-side=A] .ic-q', e => e.textContent)), 'Porównaj is remembered');
   const inv2 = await pg.evaluate(() => JSON.parse(localStorage.getItem('bw-forge-v2'))['Amulety'].inv.length);
   ok(inv2 === am.length, 'Porównaj does not touch the inventory');
+  // Epicki and Starożytny: silver E and purple S next to the name, tier-coloured chips; Porównaj offers every tier
+  await pg.click('button.nav[data-view=find]');
+  await pg.fill('#pasteBox', 'Epicka Elfia Kolczuga Kaliguli (+2)\nStarożytna Łuskowa Kolczuga Złodzieja'); await pg.click('#pasteGo'); await pg.click('#pasteAdd');
+  await pg.click('.tabs button >> nth=1'); await pg.waitForTimeout(200);
+  const ep = pg.locator('#invList li').filter({ hasText: 'kaliguli' }).filter({ has: pg.locator('.tierb') }).first();
+  ok(await ep.locator('.tierb.t3').textContent() === 'E' && await ep.locator('.qchip.t3').textContent() === 'Epicki +2', 'Epicki: silver E and chip');
+  const an = pg.locator('#invList li').filter({ hasText: 'zlodzieja' }).filter({ has: pg.locator('.tierb.t4') }).first();
+  ok(await an.count() === 1 && await an.locator('.qchip.t4').textContent() === 'Starożytny', 'Starożytny: purple S and chip');
+  await pg.click('button.nav[data-view=compare]'); await pg.waitForSelector('.cmpgrid');
+  if (!(await pg.isChecked('[data-cf="A|l"]'))) await pg.check('[data-cf="A|l"]');
+  ok(await pg.locator('[data-cf="A|t"] option').count() === 5, 'Porównaj: legendary keeps all five tiers');
+  await pg.selectOption('[data-cf="A|t"]', '4');
+  ok(!(await pg.$('.cmpcol[data-side=A] .icard .leg')), 'legendary at Starożytny shows no legendary bonus');
   // phone: tap opens a bottom sheet
   const ph = await b.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   ph.on('pageerror', e => errs.push(e.message));

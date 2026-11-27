@@ -10,7 +10,7 @@
   --bg: #0a0809; --surface: #141011; --sunk: #1d1718; --bar: #2a2324; --ink: #f4efef; --muted: #a8999a; --line: #352b2c;
   --accent: #a3121b; --accent-hi: #e0323b; --accent-ink: #ffffff;
   --prefix: #8fbcff; --suffix: #f6a3c4; --prefix-bg: #1b2b45; --suffix-bg: #3d1b2b; --set: #f0c865; --ok: #6cc193; --warn: #e5873a; --leg: #d98a1f; --leg-ink: #140b02;
-  --auc: #c7ced6; --dear: #ff5a6a; --gold: #e2b93b;
+  --auc: #e6c47e; --dear: #ff5a6a; --gold: #e2b93b;
   --display: "Grenze Gotisch", "UnifrakturMaguntia", Georgia, serif;
   --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -251,7 +251,7 @@ select, textarea, input { color-scheme: dark; }
 .tcard.root { border-color: var(--accent-hi) !important; box-shadow: 0 0 0 1px var(--accent-hi), 0 0 22px rgba(208,24,34,.35); }
 /* compact "L" legendary badge where space is tight */
 .tcard .leg, .mopt .leg, .cmplist .leg, ul.shop .leg, .plan-main .leg, .alt .leg, .chip .leg { font-size: 0; padding: 1px 5px; margin-right: 5px; }
-.tcard .leg::after, .mopt .leg::after, ul.shop .leg::after, .plan-main .leg::after, .alt .leg::after, .chip .leg::after { content: "L"; font-size: .66rem; }
+.tcard .leg::after, .mopt .leg::after, .cmplist .leg::after, ul.shop .leg::after, .plan-main .leg::after, .alt .leg::after, .chip .leg::after { content: "L"; font-size: .66rem; }
 /* manual plan option colours */
 .mopt.c-own { border: 2px solid var(--ok); }
 .mopt.c-own-half { border: 2px dotted var(--ok); }
@@ -449,6 +449,9 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
 .brand { display: grid; gap: 8px; }
 .easebox { display: flex; align-items: center; gap: 6px; padding: 0 10px 14px; font-size: .82rem; color: var(--muted); }
 .easebox input { width: 64px; font: inherit; font-size: .9rem; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--sunk); color: var(--ink); text-align: right; }
+.tierb { display: inline-block; font-size: .66rem; font-weight: 700; border-radius: 4px; padding: 1px 5px; margin-right: 5px; vertical-align: 1px; }
+.tierb.t3, .qchip.t3 { background: #c7ced6; color: #15171a; }
+.tierb.t4, .qchip.t4 { background: #b38cff; color: #170b2b; }
 .qchip { display: inline-block; font: 500 .72rem var(--mono); color: #d9d2d6; background: var(--bar); border-radius: 6px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; vertical-align: 1px; }
 [data-pv] { cursor: help; }
 .tcard [data-pv], .inv-name [data-pv] { cursor: inherit; }

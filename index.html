@@ -10,7 +10,7 @@
   --bg: #0a0809; --surface: #141011; --sunk: #1d1718; --bar: #2a2324; --ink: #f4efef; --muted: #a8999a; --line: #352b2c;
   --accent: #a3121b; --accent-hi: #e0323b; --accent-ink: #ffffff;
   --prefix: #8fbcff; --suffix: #f6a3c4; --prefix-bg: #1b2b45; --suffix-bg: #3d1b2b; --set: #f0c865; --ok: #6cc193; --warn: #e5873a; --leg: #d98a1f; --leg-ink: #140b02;
-  --auc: #c7ced6; --dear: #ff5a6a; --gold: #e2b93b;
+  --auc: #e6c47e; --dear: #ff5a6a; --gold: #e2b93b;
   --display: "Grenze Gotisch", "UnifrakturMaguntia", Georgia, serif;
   --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -251,7 +251,7 @@ select, textarea, input { color-scheme: dark; }
 .tcard.root { border-color: var(--accent-hi) !important; box-shadow: 0 0 0 1px var(--accent-hi), 0 0 22px rgba(208,24,34,.35); }
 /* compact "L" legendary badge where space is tight */
 .tcard .leg, .mopt .leg, .cmplist .leg, ul.shop .leg, .plan-main .leg, .alt .leg, .chip .leg { font-size: 0; padding: 1px 5px; margin-right: 5px; }
-.tcard .leg::after, .mopt .leg::after, ul.shop .leg::after, .plan-main .leg::after, .alt .leg::after, .chip .leg::after { content: "L"; font-size: .66rem; }
+.tcard .leg::after, .mopt .leg::after, .cmplist .leg::after, ul.shop .leg::after, .plan-main .leg::after, .alt .leg::after, .chip .leg::after { content: "L"; font-size: .66rem; }
 /* manual plan option colours */
 .mopt.c-own { border: 2px solid var(--ok); }
 .mopt.c-own-half { border: 2px dotted var(--ok); }
@@ -449,6 +449,9 @@ table.sheet.k-suffix tbody th, table.sheet.k-suffix thead th:not(.corner) { colo
 .brand { display: grid; gap: 8px; }
 .easebox { display: flex; align-items: center; gap: 6px; padding: 0 10px 14px; font-size: .82rem; color: var(--muted); }
 .easebox input { width: 64px; font: inherit; font-size: .9rem; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--sunk); color: var(--ink); text-align: right; }
+.tierb { display: inline-block; font-size: .66rem; font-weight: 700; border-radius: 4px; padding: 1px 5px; margin-right: 5px; vertical-align: 1px; }
+.tierb.t3, .qchip.t3 { background: #c7ced6; color: #15171a; }
+.tierb.t4, .qchip.t4 { background: #b38cff; color: #170b2b; }
 .qchip { display: inline-block; font: 500 .72rem var(--mono); color: #d9d2d6; background: var(--bar); border-radius: 6px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; vertical-align: 1px; }
 [data-pv] { cursor: help; }
 .tcard [data-pv], .inv-name [data-pv] { cursor: inherit; }
@@ -1465,14 +1468,18 @@ function makeEngine(DATA, store) {
   // item name with each part's tier (its position in the sheet) in small print: krwawy¹² bandana⁹ krwi¹¹
   const tierSup = v => v > 0 ? `<sup class="tier">${v}</sup>` : "";
   const itemHTML = (it, ci = catIdx, pv) => { const C = compile(ci);
-    return `<span class="item"${pv ? pvAttr(it, ci, pv) : ""}>${it.l ? '<span class="leg">Legendarny</span>' : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
+    return `<span class="item"${pv ? pvAttr(it, ci, pv) : ""}>${it.l ? '<span class="leg">Legendarny</span>' : ""}${pv && pv.qs ? tierBadge(pv.qs) : ""}${it.p ? `<span class="p">${esc(it.p)}</span>${tierSup(C.idxP(it))} ` : ""}<span class="b">${esc(it.b)}</span>${tierSup(C.idxB(it) + 1)}${it.s ? ` <span class="s">${esc(it.s)}</span>${tierSup(C.idxS(it))}` : ""}</span>`; };
   const itemText = it => [it.l ? "legendarny" : "", it.p, it.b, it.s].filter(Boolean).join(" ");
+  // Epicki and Starożytny copies get a letter like the legendary "L": silver E, purple S (the best known copy decides)
+  const tierBadge = qs => { const t = qs && qs.length ? Math.floor(Math.max(...qs) / 6) : 0; return t >= 3 ? `<span class="tierb t${t}" title="${t === 3 ? "Epicki" : "Starożytny"}">${t === 3 ? "E" : "S"}</span>` : ""; };
   // ---- item stats: preview card and Porównaj ----
   // data/stats.json comes from the Bloodwars Build Planner's database (tools/build-stats.js); parsed on first use.
   // Quality class 0..29 = tier * 6 + upgrade (+0..+5). Legendary items exist only up to Doskonały +5 (class 17).
   const TIERS = ["Zwykły", "Dobry", "Doskonały", "Epicki", "Starożytny"];
   const qLabel = c => TIERS[Math.floor(c / 6)] + (c % 6 ? ` +${c % 6}` : "");
-  const qCap = (it, c) => it.l ? Math.min(c, 17) : c;
+  // legendary bonuses exist only below Epicki; Epicki and Starożytny items carry their own, legendary or not
+  const qCap = (it, c) => c;
+  const legAt = (it, c) => !!it.l && c < 18;
   let STATS = null;
   const stats = () => STATS || (STATS = JSON.parse($("stats").textContent));
   // prefixes agree with the base's gender: Krwawy Hełm, Krwawa Kolczuga, Krwawe Spodnie
@@ -1503,7 +1510,7 @@ function makeEngine(DATA, store) {
     const affOf = (ids, part, t) => { if (!part || !ids || !t) return null; const i = t.parts.indexOf(part); if (i < 0) return null; const id = m.two ? ids[i][side] : ids[i]; return id == null ? null : S.af[id]; };
     const P = affOf(m.P, it.p, tb.prefix), X = affOf(m.S, it.s, tb.suffix);
     cls = qCap(it, cls);
-    const leg = !!it.l, e0 = base.b[cls], e = (leg && base.b[cls + "L"]) || e0;
+    const leg = legAt(it, cls), e0 = base.b[cls], e = (leg && base.b[cls + "L"]) || e0;
     let dmin = e[0] ?? null, dmax = e[1] ?? null, def = e[2] ?? null;
     const lines = [];
     for (const f of e[3] || []) lines.push({ t: S.t[f[0]], v: f.slice(1).filter(x => x != null), src: "b", set: false });
@@ -1545,9 +1552,9 @@ function makeEngine(DATA, store) {
   }
   // quality buttons: tiers (legendary only up to Doskonały) and +0..+5
   const qPicker = (it, cls) => { const t = Math.floor(cls / 6), u = cls % 6;
-    return `<div class="ic-seg" role="group" aria-label="Klasa">${TIERS.slice(0, it.l ? 3 : 5).map((n, i) => `<button type="button" data-qc="${i * 6 + u}" aria-pressed="${i === t}">${n}</button>`).join("")}</div>
+    return `<div class="ic-seg" role="group" aria-label="Klasa">${TIERS.map((n, i) => `<button type="button" data-qc="${i * 6 + u}" aria-pressed="${i === t}">${n}</button>`).join("")}</div>
       <div class="ic-seg" role="group" aria-label="Ulepszenie">${[0, 1, 2, 3, 4, 5].map(i => `<button type="button" data-qc="${qCap(it, t * 6 + i)}" aria-pressed="${i === u}">+${i}</button>`).join("")}</div>`; };
-  const qChip = qs => { const d = [...new Set(qs || [])].sort((a, b) => b - a); return d.length ? `<span class="qchip">${d.slice(0, 2).map(qLabel).join(" · ")}${d.length > 2 ? ` · +${d.length - 2}` : ""}</span>` : ""; };
+  const qChip = qs => { const d = [...new Set(qs || [])].sort((a, b) => b - a); return d.slice(0, 2).map(c => `<span class="qchip t${Math.floor(c / 6)}">${qLabel(c)}</span>`).join("") + (d.length > 2 ? `<span class="qchip">+${d.length - 2}</span>` : ""); };
 
   // quality of an item in a route: owned and auction items from the paste (the best copy), a combine
   // result from your pick or else its worse ingredient; unknown counts as Zwykły
@@ -2478,7 +2485,7 @@ onmessage = e => {
       const ownedN = r.L - r.missing - r.auction;
       let dearN = 0; walk(r.tree, t => { if (t.auction && tooDear(t)) dearN++; });
       const overTxt = r.over ? ` <span class="warnline">Zużywa ${r.over === 1 ? "1 przedmiot" : `${r.over} przedmioty`} z afiksem wyższym niż cel, bo bez ${r.over === 1 ? "niego" : "nich"} nie ma lepszej ścieżki.</span>` : "";
-      const aucTxt = r.auction ? ` Używa ${r.auction === 1 ? "1 przedmiotu" : `${r.auction} przedmiotów`} z aukcji (srebrne${dearN ? `; ${dearN} za ${dearN === 1 ? "drogi" : "drogie"}, czerwone` : ""}).` : "";
+      const aucTxt = r.auction ? ` Używa ${r.auction === 1 ? "1 przedmiotu" : `${r.auction} przedmiotów`} z aukcji (złote${dearN ? `; ${dearN} za ${dearN === 1 ? "drogi" : "drogie"}, czerwone` : ""}).` : "";
       const head = !r.steps && r.auction
         ? `<div class="verdict ok">Gotowy przedmiot jest na aukcji: ${itemHTML(r.tree.it)} za ${fmt(payOf(r.tree))} kk${tooDear(r.tree) ? " (za drogo)" : ""}. Nic nie trzeba łączyć. <span class="note">(ścieżka ${modeName} · ${ms} ms)</span></div>`
         : r.missing
@@ -3139,7 +3146,25 @@ onmessage = e => {
       }
       if (!done) break;
     }
-    return steps;
+    return chainOrder(steps);
+  }
+  // In the game the result stays in the combine window, so a result is used right away when it can be:
+  // steps are put in tree order (each step's ingredients made just before it), the same combines on the
+  // same items. A new chain starts only where both ingredients are your own items.
+  function chainOrder(steps) {
+    const byRes = new Map(steps.map(st => [st.r.id, st])), consumed = new Set(), first = new Map();
+    steps.forEach(st => { consumed.add(st.a.id); consumed.add(st.b.id); });
+    const out = [], seen = new Set();
+    const lowest = st => { if (first.has(st)) return first.get(st); const kids = [st.a, st.b].map(x => byRes.get(x.id)).filter(Boolean); const v = Math.min(steps.indexOf(st), ...kids.map(lowest)); first.set(st, v); return v; };
+    const visit = st => {
+      if (seen.has(st)) return; seen.add(st);
+      // the ingredient made earlier first, so the later one is still in the window
+      const kids = [st.a, st.b].map(x => byRes.get(x.id)).filter(Boolean).sort((x, y) => lowest(x) - lowest(y));
+      kids.forEach(visit); out.push(st);
+    };
+    steps.filter(st => !consumed.has(st.r.id)).sort((x, y) => lowest(x) - lowest(y)).forEach(visit);
+    out.forEach((st, i) => { st.r.from = i + 1; });
+    return out;
   }
   // summary under the steps: every item of yours that goes in, and every final product that comes out
   // (results not used again by a later step), identical items counted together
@@ -3265,7 +3290,7 @@ onmessage = e => {
   }
   function viewPlan(i) {
     const s = slot(), p = s.plans[i], st = alloc().status[i], out = $("result");
-    const head = st.state === "off" ? `<div class="verdict">Plan odblokowany: nie rezerwuje przedmiotów na ${itemHTML(p.result)}. Zablokuj go w Planach, żeby znów je zarezerwować.</div>` : st.state === "buy" ? `<div class="verdict miss">Kup ${PRZ(st.toBuy)} z aukcji (srebrne w drzewie) na ${itemHTML(p.result)}. Potem oznacz je jako Kupione w Przedmiotach z aukcji.</div>` : st.state === "ready" ? `<div class="verdict ok">Plan gotowy: wszystko na ${itemHTML(p.result)} jest w ekwipunku.</div>`
+    const head = st.state === "off" ? `<div class="verdict">Plan odblokowany: nie rezerwuje przedmiotów na ${itemHTML(p.result)}. Zablokuj go w Planach, żeby znów je zarezerwować.</div>` : st.state === "buy" ? `<div class="verdict miss">Kup ${PRZ(st.toBuy)} z aukcji (złote w drzewie) na ${itemHTML(p.result)}. Potem oznacz je jako Kupione w Przedmiotach z aukcji.</div>` : st.state === "ready" ? `<div class="verdict ok">Plan gotowy: wszystko na ${itemHTML(p.result)} jest w ekwipunku.</div>`
       : st.state === "broken" ? `<div class="verdict bad">Plan zepsuty: części przedmiotów na ${itemHTML(p.result)} już nie ma. Odblokuj go i poszukaj ponownie.</div>`
       : (n => `<div class="verdict miss">Czeka na ${PRZ(n)} do ${itemHTML(p.result)}.</div>`)(p.missing.length - st.found.filter(Boolean).length);
     const foundList = p.missing.map((m, j) => st.found[j] ? `<li>${itemHTML(fromKey(st.found[j]))} <span class="note">znaleziony w ekwipunku jako: ${lookFor(m)}</span></li>` : "").join("");
@@ -3368,7 +3393,7 @@ onmessage = e => {
           ${tb.prefix ? `<label>Prefiks<select data-cf="${side}|p">${opts(tb.prefix.parts, x.p, true)}</select></label>` : ""}
           <label>Baza<select data-cf="${side}|b">${opts(tb.base.parts, x.b)}</select></label>
           ${tb.suffix ? `<label>Sufiks<select data-cf="${side}|s">${opts(tb.suffix.parts, x.s, true)}</select></label>` : ""}
-          <label>Klasa<select data-cf="${side}|t">${TIERS.slice(0, x.l ? 3 : 5).map((n, i) => `<option value="${i}"${i === Math.floor(cls / 6) ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label>Klasa<select data-cf="${side}|t">${TIERS.map((n, i) => `<option value="${i}"${i === Math.floor(cls / 6) ? " selected" : ""}>${n}</option>`).join("")}</select></label>
           <label>Ulepszenie<select data-cf="${side}|u">${[0, 1, 2, 3, 4, 5].map(i => `<option value="${i}"${i === cls % 6 ? " selected" : ""}>+${i}</option>`).join("")}</select></label>
         </div>
         ${st[side] ? cardHTML(st[side], "") : `<div class="verdict bad">Brak danych o tym przedmiocie.</div>`}

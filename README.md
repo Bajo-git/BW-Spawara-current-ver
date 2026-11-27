@@ -80,6 +80,7 @@ Run from the repo root; page paths are relative.
 | `node tests/cssdiff.js PAGE outdir` | Screenshots of 12 screens, to compare two builds pixel by pixel |
 | `node tests/bench.js OLD.html NEW.html` | Search and highest-craft timings, old vs new |
 | `node tests/preview.js index.html` | Item preview: quality from the paste, chips, hover card, łatwość, a combine result's quality picker, Porównaj (table, remembered, inventory untouched), the phone sheet |
+| `node tests/chain.js index.html` | Steps keep the combine window busy: each step uses the previous result unless it starts a new chain from two own items (Przeróbka złomu in every category and option, routes); expect `0 break the chain` |
 | `node tests/stones.js index.html [outdir]` | Routes through intermediate items: the user's armoury with one item locked; the progress bar names each variant, a complete route from own items appears, the switch to the direct route works |
 | `node tests/optfast.js index.html 300 999` | Random inventories: wherever Najszybsza has a complete route, Optymalna must show one or offer it in the box (expect `NOT full and not offered in 0`) |
 | `node tests/fastbench.js OLD.html NEW.html 80` | Najszybsza against the proven shortest route on random 14-item inventories (`SIZE=24` for bigger ones, compared with each other) |

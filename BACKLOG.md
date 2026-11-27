@@ -201,7 +201,7 @@
 - Auction colour gold; Epicki / Starożytny: silver E / purple S badges and chips; every tier offered for legendary
   items (legendary bonus only below Epicki).
 - Przeróbka złomu steps in tree order, so a result is upgraded again right away (the game keeps it in the window).
-- Open: plan colour 4 (yellow) is close to the new auction gold and plan 5 (orange) to the legendary badge.
+- Decided: plan colours stay as they are (plan 4 yellow near auction gold, plan 5 orange near the legendary badge).
 
 ## Item preview (done in v57)
 - Card on hover/tap with stats from data/stats.json; quality kept from the paste (chips); a combine result defaults
